@@ -47,13 +47,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AndroidApp(workflow: VaultWorkflow) {
     val scope = rememberCoroutineScope()
-    var pass by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    val status by workflow.status.collectAsState()
-    val entries by workflow.entries.collectAsState()
-    val busy by workflow.busy.collectAsState()
-    val unlocked by workflow.unlocked.collectAsState()
-    val vaultExists by workflow.vaultExists.collectAsState()
+    var pass by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    val status by rememberDerivedStateOf { workflow.status.value }
+    val entries by rememberDerivedStateOf { workflow.entries.value }
+    val busy by rememberDerivedStateOf { workflow.busy.value }
+    val unlocked by rememberDerivedStateOf { workflow.unlocked.value }
+    val vaultExists by rememberDerivedStateOf { workflow.vaultExists.value }
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("OpenVault Media", style = MaterialTheme.typography.titleLarge)
