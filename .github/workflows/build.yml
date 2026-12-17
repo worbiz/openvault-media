@@ -32,7 +32,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build + test
-        run: ./gradlew :vault:test :workflow:test :core-domain:build :engine-ytdlp:build :media-transcode:build :export:build :app-desktop:classes --console=plain --stacktrace
+        run: ./gradlew --build-cache :vault:test :workflow:test :core-domain:build :engine-ytdlp:build :media-transcode:build :export:build :app-desktop:classes --console=plain --stacktrace
 
       - name: Upload test reports
         if: always()
@@ -71,7 +71,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Assemble debug APK
-        run: ./gradlew :app-android:assembleDebug --console=plain --stacktrace
+        run: ./gradlew --build-cache :app-android:assembleDebug --console=plain --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
