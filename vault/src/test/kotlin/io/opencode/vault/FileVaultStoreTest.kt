@@ -1,6 +1,6 @@
 package io.opencode.vault
 
-import io.opencode.vaultdomain.MediaMeta
+import io.opencode.vaultdomain.*
 import okio.Buffer
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
@@ -61,5 +61,31 @@ class FileVaultStoreTest {
         store.lock()
         val res = store.unlock("wrong".toCharArray())
         assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun `dropped trailing chunk fails the integrity check`() {
+        val fs = FakeFileSystem()
+        val root = "/vault3".toPath()
+        fs.createDirectories(root)
+        val store = FileVaultStore(root = root, fs = fs, crypto = VaultCrypto())
+        store.initialize("correct horse battery staple".toCharArray()).getOrThrow()
+
+        // Bigger than one chunk, so the container has a second chunk to drop.
+        val payload = ByteArray(ObjectContainer.CHUNK_SIZE + 100) { (it % 251).toByte() }
+        val meta = MediaMeta(title = "Big", mimeType = "video/mp4", extension = "mp4", createdAtEpochMs = 1L)
+        val entry = store.put(Buffer().write(payload), meta).getOrThrow()
+
+        // Every remaining chunk tag still verifies: only the SHA-256 the index
+        // recorded at put() time can notice that the plaintext lost its
+        // trailing chunk (the AAD binds a chunk to the id, not to its position).
+        val objPath = root / "objects" / "${entry.id.value}.chk"
+        val full = fs.read(objPath) { readByteArray() }
+        val trailingChunk = 4 + 24 + 4 + (payload.size - ObjectContainer.CHUNK_SIZE) + 16
+        fs.write(objPath) { write(full.copyOf(full.size - trailingChunk)) }
+
+        val res = store.open(entry.id)
+        assertTrue(res.isFailure, "a truncated object must not open")
+        assertEquals(ErrorCode.VAULT_CORRUPT, (res.exceptionOrNull() as AppException).error.code)
     }
 }

@@ -8,9 +8,10 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 
 ## Status
 - Gradle multi-module scaffold + core/vault/engine/transcode/export/workflow implemented.
-- `:vault:test` + `:workflow:test` pass: **20 tests** - hybrid PQ KEM, AEAD, signed index,
-  vault roundtrip, index consistency under concurrent `put()`/`lock()`/`delete()`, secrets
-  hygiene (passphrase/Plaintext zeroization, D9-D12), the OV01 container golden fixture,
+- `:vault:test` + `:workflow:test` pass: **22 tests** - hybrid PQ KEM, AEAD, signed index,
+  object integrity (index SHA-256 detects dropped chunks), vault roundtrip, index
+  consistency under concurrent `put()`/`lock()`/`delete()`, secrets hygiene
+  (passphrase/KEK/Plaintext zeroization, D9-D12), the OV01 container golden fixture,
   and full-pipeline workflow tests (fakes for all four ports).
 
 ## Architecture (Engine A)

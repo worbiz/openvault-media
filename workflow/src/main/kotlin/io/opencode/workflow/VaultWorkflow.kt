@@ -85,8 +85,18 @@ class VaultWorkflow(
         val out: AppResult<String> = res.fold(
             { art ->
                 val put = withContext(io) {
-                    File(art.tempFilePath).source().buffer().use { src -> vault.put(src, art.meta) }
-                        .onSuccess { File(art.tempFilePath).delete() }
+                    // File.source() throws when the temp file vanished (cleared
+                    // by the OS, prior failure): map that to a failure instead
+                    // of letting it escape the coroutine and crash the app.
+                    appResultOf(ErrorCode.IO_ERROR, "Failed to store object in vault") {
+                        try {
+                            File(art.tempFilePath).source().buffer().use { src -> vault.put(src, art.meta) }
+                        } finally {
+                            // The download temp file is ours on every path,
+                            // success and failure alike.
+                            File(art.tempFilePath).delete()
+                        }
+                    }.fold({ it }, { Result.failure(it) })
                 }
                 put.map { "Saved to vault: ${art.meta.title}" }
             },

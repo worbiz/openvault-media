@@ -112,6 +112,23 @@ class VaultWorkflowTest {
     }
 
     @Test
+    fun `download fails cleanly when the temp file is already gone`() = runBlocking<Unit> {
+        val vault = FakeVault().apply { existing = true; unlockedState = true }
+        // No file on disk: File.source() throws, and that must surface as a
+        // failure - an exception escaping the coroutine would crash the app.
+        val missing = File(System.getProperty("java.io.tmpdir"), "opencode-workflow-missing-${System.nanoTime()}.mp4")
+        val engine = FakeEngine(Result.success(DownloadArtifact(missing.absolutePath, mediaMeta("Ghost"))))
+        val wf = newWorkflow(vault, engine)
+
+        val r = wf.download("https://example.com/watch?v=1")
+
+        assertTrue(r.isFailure)
+        assertEquals("Failed to store object in vault", wf.status.value)
+        assertNull(vault.consumedSource, "vault.put must not run")
+        assertFalse(wf.busy.value)
+    }
+
+    @Test
     fun `export runs through the injected ExportService with the target the UI chose`() = runBlocking<Unit> {
         val vault = FakeVault().apply { existing = true; unlockedState = true }
         val exporter = FakeExport()

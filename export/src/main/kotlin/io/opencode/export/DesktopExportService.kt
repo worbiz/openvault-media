@@ -15,16 +15,21 @@ class DesktopExportService(private val vault: VaultStore) : ExportService {
         val tmp = File(out.parentFile, out.name + ".tmp")
         try {
             tmp.sink().buffer().use { sink -> sink.writeAll(obj.source) }
-            obj.source.close()
-            if (out.exists()) out.delete()
+            // renameTo replaces atomically on POSIX, so the previous export
+            // survives until the new bytes are complete. Only the copy fallback
+            // (rename refused, e.g. Windows) has to clear the target first.
             if (!tmp.renameTo(out)) {
-                // fallback copy
+                if (out.exists()) out.delete()
                 tmp.inputStream().use { ins -> out.outputStream().use { os -> ins.copyTo(os) } }
                 tmp.delete()
             }
             ExportResult(location = out.absolutePath, bytes = out.length())
         } catch (e: Throwable) {
             tmp.delete(); throw e
+        } finally {
+            // Close the decrypted source on every path; on failure it would
+            // otherwise stay reachable and keep the plaintext buffer alive.
+            obj.source.close()
         }
     }
 }

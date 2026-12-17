@@ -48,7 +48,14 @@ class FfmpegTranscoder(
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             val err = p.inputStream.bufferedReader().readText()
             val ok = p.waitFor(10, TimeUnit.MINUTES)
-            if (!ok || p.exitValue() != 0) {
+            if (!ok) {
+                // A timed-out ffmpeg must not outlive this call: it would keep
+                // writing the temp output the finally-block below deletes (and
+                // respawn it as a ghost file).
+                p.destroyForcibly()
+                return appFailure(ErrorCode.TRANSCODE_FAILED, "ffmpeg timed out after 10 minutes")
+            }
+            if (p.exitValue() != 0) {
                 return appFailure(ErrorCode.TRANSCODE_FAILED, "ffmpeg failed", err.take(2000))
             }
             val meta = MediaMeta(

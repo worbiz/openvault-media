@@ -97,8 +97,14 @@ internal class ObjectContainerReader(
         return source.readByteArray(wrappedLen.toLong())
     }
 
-    /** Decrypts the remaining chunks into [into] until EOF. */
-    fun decryptInto(dek: ByteArray, into: BufferedSink) {
+    /**
+     * Decrypts the remaining chunks into [into] until EOF and returns the
+     * SHA-256 of the plaintext. Per-chunk tags only prove that no single chunk
+     * was modified; the index hash is what detects a dropped/reordered chunk,
+     * because the AAD binds a chunk to the entry id but not to its position.
+     */
+    fun decryptInto(dek: ByteArray, into: BufferedSink): String {
+        val digest = MessageDigest.getInstance("SHA-256")
         while (!source.exhausted()) {
             val nonceLen = readInt(source); val nonce = source.readByteArray(nonceLen.toLong())
             val ctLen = readInt(source); val ct = source.readByteArray(ctLen.toLong())
@@ -108,8 +114,10 @@ internal class ObjectContainerReader(
             // D12: the decrypted chunk is copied into the okio buffer above, so
             // this array must not outlive the copy - wipe it right away.
             into.write(chunk)
+            digest.update(chunk, 0, chunk.size)
             chunk.fill(0.toByte())
         }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
 
