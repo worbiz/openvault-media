@@ -35,7 +35,15 @@ android {
     buildFeatures { compose = true }
     packaging {
         resources {
-            excludes += setOf("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+            // bcprov/bcpkix/bcutil 1.79 liefern jeweils dieselbe
+            // META-INF/versions/9/OSGI-INF/MANIFEST.MF -> mergeDebugJavaResource
+            // scheitert mit "3 files found with path ...". OSGi-Metadaten sind
+            // auf Android unbenutzt, daher vollstaendig ausschliessen.
+            excludes += setOf(
+                "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/**/OSGI-INF/MANIFEST.MF",
+            )
         }
     }
 }
