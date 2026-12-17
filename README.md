@@ -7,10 +7,11 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 > `git filter-repo`; the original is preserved in a local bundle.
 
 ## Status
-- Gradle multi-module scaffold + core/vault/engine/transcode/export implemented.
-- `:vault:test` passes: **13 tests** - hybrid PQ KEM, AEAD, signed index, vault roundtrip,
-  index consistency under concurrent `put()`/`lock()`/`delete()`, secrets hygiene
-  (passphrase/Plaintext zeroization, D9-D12), and the OV01 container golden fixture.
+- Gradle multi-module scaffold + core/vault/engine/transcode/export/workflow implemented.
+- `:vault:test` + `:workflow:test` pass: **20 tests** - hybrid PQ KEM, AEAD, signed index,
+  vault roundtrip, index consistency under concurrent `put()`/`lock()`/`delete()`, secrets
+  hygiene (passphrase/Plaintext zeroization, D9-D12), the OV01 container golden fixture,
+  and full-pipeline workflow tests (fakes for all four ports).
 
 ## Architecture (Engine A)
 - `core-domain`: null-safe models/ports (`DownloadJob` 480-1280p MP4, `VaultStore`, `Transcoder`, etc.).
@@ -18,6 +19,7 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 - `vault`: encrypted local vault (no plaintext persisted). 
 - `media-transcode`: ffmpeg `mp3`/`ogg` (<=320kbps, 44.1kHz).
 - `export`: export via the `ExportService` port - desktop file path, Android MediaStore (`/Download`, `/Music`).
+- `workflow`: `VaultWorkflow` - shared suspend orchestration + observable state (entries/status/busy); both Compose UIs consume it and supply the coroutine scope and export paths.
 - `app-desktop`, `app-android`: GUI.
 
 ## Crypto (vault v1, hybrid)

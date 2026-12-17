@@ -54,6 +54,7 @@ dependencies {
     implementation(project(":engine-ytdlp"))
     implementation(project(":media-transcode"))
     implementation(project(":export"))
+    implementation(project(":workflow"))
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")

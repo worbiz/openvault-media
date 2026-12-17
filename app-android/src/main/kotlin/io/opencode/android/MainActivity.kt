@@ -14,9 +14,9 @@ import io.opencode.engine.YtDlpEngineAdapter
 import io.opencode.media.FfmpegTranscoder
 import io.opencode.vault.FileVaultStore
 import io.opencode.vaultdomain.*
+import io.opencode.workflow.VaultWorkflow
+import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
-import okio.buffer
-import okio.source
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -30,13 +30,14 @@ class MainActivity : ComponentActivity() {
         )
         val transcoder = FfmpegTranscoder(File(applicationInfo.nativeLibraryDir, "libffmpeg.so"), vault)
         val exporter = AndroidExportService(vault, contentResolver)
+        // The workflow owns orchestration and state; this activity only wires
+        // the concrete adapters and hands the composable the scope supplier.
+        val workflow = VaultWorkflow(vault, engine, transcoder, exporter)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    AndroidApp(vault, engine, transcoder) { id, collection, name ->
-                        exporter.export(id, ExportTarget.AndroidMedia(collection, name))
-                    }
+                    AndroidApp(workflow)
                 }
             }
         }
@@ -44,18 +45,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AndroidApp(
-    vault: FileVaultStore,
-    engine: YtDlpEngineAdapter,
-    transcoder: FfmpegTranscoder,
-    onExport: (VaultId, AndroidCollection, String) -> AppResult<ExportResult>,
-) {
+private fun AndroidApp(workflow: VaultWorkflow) {
+    val scope = rememberCoroutineScope()
     var pass by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Locked") }
-    var entries by remember { mutableStateOf<List<VaultEntry>>(emptyList()) }
-    var busy by remember { mutableStateOf(false) }
-    fun refresh() { entries = vault.list().getOrElse { emptyList() } }
+    val status by workflow.status.collectAsState()
+    val entries by workflow.entries.collectAsState()
+    val busy by workflow.busy.collectAsState()
+    val unlocked by workflow.unlocked.collectAsState()
+    val vaultExists by workflow.vaultExists.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("OpenVault Media", style = MaterialTheme.typography.titleLarge)
@@ -68,25 +66,13 @@ private fun AndroidApp(
                 // state (D9); on failure it is kept so a typo can be corrected
                 // without retyping.
                 val p = pass.toCharArray()
-                val r = if (vault.exists()) vault.unlock(p) else vault.initialize(p)
-                status = r.fold({ "Unlocked" }, { err -> err.message ?: "Vault error" })
-                if (r.isSuccess) { pass = ""; refresh() }
-            }) { Text(if (vault.exists()) "Unlock" else "Init") }
-            OutlinedButton(onClick = { vault.lock(); entries = emptyList(); status = "Locked" }) { Text("Lock") }
+                scope.launch { if (workflow.unlock(p).isSuccess) pass = "" }
+            }, enabled = !busy) { Text(if (vaultExists) "Unlock" else "Init") }
+            OutlinedButton(onClick = { scope.launch { workflow.lock() } }) { Text("Lock") }
         }
         OutlinedTextField(url, { url = it }, label = { Text("URL (yt-dlp supported)") }, singleLine = true)
-        Button(enabled = vault.isUnlocked && !busy && url.isNotBlank(), onClick = {
-            busy = true; status = "Downloading 480-1280p mp4..."
-            Thread {
-                val job = DownloadJob(JobId(System.currentTimeMillis().toString()), url.trim(), requestedAtEpochMs = System.currentTimeMillis())
-                val r = engine.download(job) { st -> status = st.toString() }
-                val msg = r.fold({ art ->
-                    val put = File(art.tempFilePath).inputStream().source().buffer().use { src -> vault.put(src, art.meta) }
-                    File(art.tempFilePath).delete()
-                    put.fold({ "Saved: ${art.meta.title}" }, { err -> err.message ?: "Save failed" })
-                }, { it.message ?: "Failed" })
-                status = msg; refresh(); busy = false
-            }.start()
+        Button(enabled = unlocked && !busy && url.isNotBlank(), onClick = {
+            scope.launch { workflow.download(url) }
         }) { Text("Download to Vault") }
         Text(status, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f)) {
@@ -95,10 +81,16 @@ private fun AndroidApp(
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(e.meta.title)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { busy = true; Thread { status = transcoder.toMp3(e.id).fold({"MP3 ready"},{"Fail: ${it.message}"}); refresh(); busy=false }.start() }) { Text("MP3") }
-                            OutlinedButton(onClick = { busy = true; Thread { status = transcoder.toOgg(e.id).fold({"OGG ready"},{"Fail: ${it.message}"}); refresh(); busy=false }.start() }) { Text("OGG") }
-                            OutlinedButton(onClick = { status = onExport(e.id, AndroidCollection.DOWNLOADS, e.meta.originalFileName ?: (e.meta.title+"."+e.meta.extension)).fold({"Exported Downloads"},{"${it.message}"}) }) { Text("Export DL") }
-                            OutlinedButton(onClick = { status = onExport(e.id, AndroidCollection.MUSIC, e.meta.originalFileName ?: (e.meta.title+"."+e.meta.extension)).fold({"Exported Music"},{"${it.message}"}) }) { Text("Export Music") }
+                            OutlinedButton(enabled = !busy, onClick = { scope.launch { workflow.toMp3(e.id) } }) { Text("MP3") }
+                            OutlinedButton(enabled = !busy, onClick = { scope.launch { workflow.toOgg(e.id) } }) { Text("OGG") }
+                            OutlinedButton(enabled = !busy, onClick = {
+                                val name = e.meta.originalFileName ?: (e.meta.title + "." + e.meta.extension)
+                                scope.launch { workflow.export(e.id, ExportTarget.AndroidMedia(AndroidCollection.DOWNLOADS, name)) }
+                            }) { Text("Export DL") }
+                            OutlinedButton(enabled = !busy, onClick = {
+                                val name = e.meta.originalFileName ?: (e.meta.title + "." + e.meta.extension)
+                                scope.launch { workflow.export(e.id, ExportTarget.AndroidMedia(AndroidCollection.MUSIC, name)) }
+                            }) { Text("Export Music") }
                         }
                     }
                 }

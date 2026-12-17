@@ -20,6 +20,7 @@ include(
     "engine-ytdlp",
     "media-transcode",
     "export",
+    "workflow",
     "app-desktop",
     "app-android",
 )

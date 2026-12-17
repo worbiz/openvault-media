@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":engine-ytdlp"))
     implementation(project(":media-transcode"))
     implementation(project(":export"))
+    implementation(project(":workflow"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(libs.coroutines.core)

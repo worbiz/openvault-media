@@ -14,9 +14,9 @@ import io.opencode.export.DesktopExportService
 import io.opencode.media.FfmpegTranscoder
 import io.opencode.vault.FileVaultStore
 import io.opencode.vaultdomain.*
+import io.opencode.workflow.VaultWorkflow
+import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
-import okio.buffer
-import okio.source
 import java.io.File
 
 fun main() = application {
@@ -42,14 +42,18 @@ private fun AppRoot() {
         )
     }
     val transcoder = remember { FfmpegTranscoder(File(System.getenv("FFMPEG_PATH") ?: "/usr/bin/ffmpeg"), vault) }
+    // The workflow owns orchestration and state; this composable only supplies
+    // the coroutine scope and the concrete adapters (plus the export paths).
+    val workflow = remember { VaultWorkflow(vault, engine, transcoder, export) }
+    val scope = rememberCoroutineScope()
 
     var pass by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Vault locked. Set passphrase to init/unlock.") }
-    var entries by remember { mutableStateOf<List<VaultEntry>>(emptyList()) }
-    var busy by remember { mutableStateOf(false) }
-
-    fun refresh() { entries = vault.list().getOrElse { emptyList() } }
+    val status by workflow.status.collectAsState()
+    val entries by workflow.entries.collectAsState()
+    val busy by workflow.busy.collectAsState()
+    val unlocked by workflow.unlocked.collectAsState()
+    val vaultExists by workflow.vaultExists.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("OpenVault Media", style = MaterialTheme.typography.headlineSmall)
@@ -64,28 +68,15 @@ private fun AppRoot() {
                 // state (D9); on failure it is kept so a typo can be corrected
                 // without retyping.
                 val p = pass.toCharArray()
-                val r = if (vault.exists()) vault.unlock(p) else vault.initialize(p)
-                status = r.fold({ "Vault unlocked" }, { err -> err.message ?: "Vault error" })
-                if (r.isSuccess) { pass = ""; refresh() }
-            }, enabled = !busy) { Text(if (vault.exists()) "Unlock" else "Init") }
-            OutlinedButton(onClick = { vault.lock(); entries = emptyList(); status = "Locked" }) { Text("Lock") }
+                scope.launch { if (workflow.unlock(p).isSuccess) pass = "" }
+            }, enabled = !busy) { Text(if (vaultExists) "Unlock" else "Init") }
+            OutlinedButton(onClick = { scope.launch { workflow.lock() } }) { Text("Lock") }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(url, { url = it }, label = { Text("Video URL (any yt-dlp supported site)") }, singleLine = true, modifier = Modifier.weight(1f))
-            Button(enabled = vault.isUnlocked && !busy && url.isNotBlank(), onClick = {
-                busy = true; status = "Downloading (480-1280p mp4)…"
-                Thread {
-                    val job = DownloadJob(JobId(System.currentTimeMillis().toString()), url.trim(), requestedAtEpochMs = System.currentTimeMillis())
-                    val res = engine.download(job) { st -> status = st.toString() }
-                    val final: AppResult<String> = res.fold({ art ->
-                        File(art.tempFilePath).source().buffer().use { src -> vault.put(src, art.meta) }
-                            .onSuccess { File(art.tempFilePath).delete() }
-                            .map { "Saved to vault: ${art.meta.title}" }
-                    }, { Result.failure(it) })
-                    status = final.fold({ msg -> msg }, { err -> err.message ?: "Failed" })
-                    refresh(); busy = false
-                }.start()
+            Button(enabled = unlocked && !busy && url.isNotBlank(), onClick = {
+                scope.launch { workflow.download(url) }
             }) { Text("Download") }
         }
 
@@ -99,30 +90,18 @@ private fun AppRoot() {
                         Text(e.meta.title)
                         Text("${e.kind} • ${e.meta.extension} • ${e.meta.sizeBytes ?: 0} B", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
+                            OutlinedButton(enabled = !busy, onClick = {
                                 val dir = File(System.getProperty("user.home"), "Downloads"); dir.mkdirs()
                                 val out = File(dir, (e.meta.originalFileName ?: (e.id.value + "." + e.meta.extension)))
-                                status = export.export(e.id, ExportTarget.FilePath(out.absolutePath)).fold({ ok -> "Exported: ${ok.location}" }, { err -> err.message ?: "Export failed" })
+                                scope.launch { workflow.export(e.id, ExportTarget.FilePath(out.absolutePath)) }
                             }) { Text("Export /Downloads") }
-                            OutlinedButton(onClick = {
+                            OutlinedButton(enabled = !busy, onClick = {
                                 val dir = File(System.getProperty("user.home"), "Music"); dir.mkdirs()
                                 val out = File(dir, (e.meta.originalFileName ?: (e.id.value + "." + e.meta.extension)))
-                                status = export.export(e.id, ExportTarget.FilePath(out.absolutePath)).fold({ ok -> "Exported: ${ok.location}" }, { err -> err.message ?: "Export failed" })
+                                scope.launch { workflow.export(e.id, ExportTarget.FilePath(out.absolutePath)) }
                             }) { Text("Export /Music") }
-                            OutlinedButton(onClick = {
-                                busy = true
-                                Thread {
-                                    status = transcoder.toMp3(e.id).fold({ _: VaultEntry -> "MP3 created" }, { err -> err.message ?: "MP3 failed" })
-                                    refresh(); busy = false
-                                }.start()
-                            }) { Text("To MP3") }
-                            OutlinedButton(onClick = {
-                                busy = true
-                                Thread {
-                                    status = transcoder.toOgg(e.id).fold({ _: VaultEntry -> "OGG created" }, { err -> err.message ?: "OGG failed" })
-                                    refresh(); busy = false
-                                }.start()
-                            }) { Text("To OGG") }
+                            OutlinedButton(enabled = !busy, onClick = { scope.launch { workflow.toMp3(e.id) } }) { Text("To MP3") }
+                            OutlinedButton(enabled = !busy, onClick = { scope.launch { workflow.toOgg(e.id) } }) { Text("To OGG") }
                         }
                     }
                 }

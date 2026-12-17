@@ -32,7 +32,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build + test
-        run: ./gradlew :vault:test :core-domain:build :engine-ytdlp:build :media-transcode:build :export:build :app-desktop:classes --console=plain --stacktrace
+        run: ./gradlew :vault:test :workflow:test :core-domain:build :engine-ytdlp:build :media-transcode:build :export:build :app-desktop:classes --console=plain --stacktrace
 
       - name: Upload test reports
         if: always()
