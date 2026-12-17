@@ -2,6 +2,10 @@
 
 Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dlp` engine (all yt-dlp-supported sites) and stores all media in an on-device encrypted vault.
 
+> This repository was split out of [`worbiz/baum_OS`](https://github.com/worbiz/baum_OS),
+> which now holds only the VoidAmnesic ISO spec. History was rewritten with
+> `git filter-repo`; the original is preserved in a local bundle.
+
 ## Status
 - Gradle multi-module scaffold + core/vault/engine/transcode/metadata/export implemented.
 - `:vault:test` passes (hybrid PQ KEM, AEAD, signed index, vault roundtrip).
