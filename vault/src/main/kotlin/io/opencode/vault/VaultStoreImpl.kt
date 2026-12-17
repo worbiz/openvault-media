@@ -60,6 +60,27 @@ class FileVaultStore(
     private val keysPath = root / "keys.enc.json"
     private val indexPath = root / "index.enc.json"
     private val objectsDir = root / "objects"
+    /**
+     * Keys/state of an unlocked vault.
+     *
+     * Every operation below that reads or mutates this (or the index derived
+     * from it) is `@Synchronized` on the store instance. Two reasons:
+     *
+     *  - D1 (lost update): put/delete/updateMeta do a read-modify-write of the
+     *    index. Both apps call put() from a background download thread while the
+     *    UI thread runs transcodes/metadata updates, so without mutual
+     *    exclusion two operations read the same index and the later writeIndex()
+     *    silently drops the entry the other one just added (orphaned .chk file,
+     *    item vanishes from the library).
+     *  - D2 (use-after-zeroize): lock() zeroizes the very ByteArray instances an
+     *    in-flight put/open/writeIndex still holds. The index would then be
+     *    encrypted and signed with zeroized keys and could never be verified
+     *    again -> permanent VAULT_CORRUPT for the whole vault. Holding the
+     *    monitor for the whole operation makes lock() wait for in-flight work.
+     *
+     * `@Synchronized` is reentrant, so readMeta() -> list() is fine. isUnlocked
+     * stays an unsynchronized volatile read (fast UI snapshot only).
+     */
     @Volatile private var unlocked: UnlockedState? = null
 
     private data class UnlockedState(
@@ -80,6 +101,7 @@ class FileVaultStore(
     override fun exists(): Boolean = fs.exists(headerPath) && fs.exists(keysPath)
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true; encodeDefaults = true }
 
+    @Synchronized
     override fun initialize(passphrase: CharArray): AppResult<Unit> = runCatching {
         if (exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault already exists at $root")
         fs.createDirectories(objectsDir)
@@ -115,6 +137,7 @@ class FileVaultStore(
         unlocked = state
     }.fold(onSuccess = { Result.success(Unit) }, onFailure = { appFailure(ErrorCode.CRYPTO_ERROR, "Failed to initialize vault", cause = it) })
 
+    @Synchronized
     override fun unlock(passphrase: CharArray): AppResult<Unit> = runCatching {
         if (!exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault does not exist at $root")
         val header = json.decodeFromString<VaultHeader>(fs.read(headerPath) { readUtf8() })
@@ -135,8 +158,10 @@ class FileVaultStore(
         when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.VAULT_AUTH_FAILED, "Unlock failed (wrong passphrase or corrupt vault)", cause = it) }
     })
 
+    @Synchronized
     override fun lock() { unlocked?.zeroize(); unlocked = null }
 
+    @Synchronized
     override fun put(source: BufferedSource, meta: MediaMeta, derivedFrom: VaultId?): AppResult<VaultEntry> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return runCatching {
@@ -182,6 +207,7 @@ class FileVaultStore(
         })
     }
 
+    @Synchronized
     override fun open(id: VaultId): AppResult<DecryptedObject> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return runCatching {
@@ -213,23 +239,32 @@ class FileVaultStore(
         })
     }
 
+    @Synchronized
     override fun list(): AppResult<List<VaultEntry>> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return readIndex(state).map { idx -> idx.entries.toList().sortedByDescending { it.storedAtEpochMs } }
     }
+    @Synchronized
     override fun readMeta(id: VaultId): AppResult<VaultEntry> = list().mapCatching { entries ->
         entries.firstOrNull { it.id == id } ?: throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
     }
+    @Synchronized
     override fun delete(id: VaultId): AppResult<Unit> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return runCatching {
             val index = readIndex(state).getOrThrow()
             if (!index.entries.removeIf { it.id == id }) throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
+            // D3: persist the index BEFORE removing the object file. If this
+            // fails the object is still on disk and the vault stays consistent
+            // (the index is the source of truth). The old order deleted the
+            // object first, so a failed index write left an index entry pointing
+            // at a missing file -> VAULT_CORRUPT on the next open().
+            writeIndex(index, state)
             val objPath = objectsDir / "${id.value}.chk"
             if (fs.exists(objPath)) fs.delete(objPath)
-            writeIndex(index, state)
         }.fold(onSuccess = { Result.success(Unit) }, onFailure = { if (it is AppException) Result.failure(it) else appFailure(ErrorCode.IO_ERROR, "Delete failed", cause = it) })
     }
+    @Synchronized
     override fun updateMeta(id: VaultId, meta: MediaMeta): AppResult<VaultEntry> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return runCatching {
