@@ -12,7 +12,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "opencode-vault-media"
+rootProject.name = "openvault-media"
 
 include(
     "core-domain",
