@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun exportToMediaStore(id: VaultId, vault: FileVaultStore, collection: AndroidCollection, displayName: String): AppResult<ExportResult> = runCatching {
+    private fun exportToMediaStore(id: VaultId, vault: FileVaultStore, collection: AndroidCollection, displayName: String): AppResult<ExportResult> = appResultOf(ErrorCode.EXPORT_FAILED, "Export failed") {
         val obj = vault.open(id).getOrElse { return Result.failure(it) }
         val (uriBase, mime) = when (collection) {
             AndroidCollection.MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to obj.entry.meta.mimeType
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
         ExportResult(uri.toString(), obj.entry.encryptedSizeBytes)
-    }.fold(onSuccess = { Result.success(it) }, onFailure = { appFailure(ErrorCode.EXPORT_FAILED, "Export failed", cause = it) })
+    }
 }
 
 @Composable

@@ -108,7 +108,7 @@ class FileVaultStore(
 
     @Synchronized
     override fun initialize(passphrase: CharArray): AppResult<Unit> = try {
-        runCatching {
+        appResultOf(ErrorCode.CRYPTO_ERROR, "Failed to initialize vault") {
             if (exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault already exists at $root")
             fs.createDirectories(objectsDir)
             val salt = crypto.randomBytes(16)
@@ -141,7 +141,7 @@ class FileVaultStore(
             writeIndex(VaultIndex(), state)
             kek.fill(0.toByte())
             unlocked = state
-        }.fold(onSuccess = { Result.success(Unit) }, onFailure = { appFailure(ErrorCode.CRYPTO_ERROR, "Failed to initialize vault", cause = it) })
+        }
     } finally {
         // D10: the caller's passphrase array is zeroized before we return - on the
         // success path, on every failure path and on the early "already exists"
@@ -152,7 +152,7 @@ class FileVaultStore(
 
     @Synchronized
     override fun unlock(passphrase: CharArray): AppResult<Unit> = try {
-        runCatching {
+        appResultOf(ErrorCode.VAULT_AUTH_FAILED, "Unlock failed (wrong passphrase or corrupt vault)") {
             if (!exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault does not exist at $root")
             val header = json.decodeFromString<VaultHeader>(fs.read(headerPath) { readUtf8() })
             val keys = json.decodeFromString<WrappedKeysFile>(fs.read(keysPath) { readUtf8() })
@@ -168,9 +168,7 @@ class FileVaultStore(
             // verify index readability/signature on unlock
             readIndex(state).getOrElse { state.zeroize(); throw it }
             unlocked = state
-        }.fold(onSuccess = { Result.success(Unit) }, onFailure = {
-            when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.VAULT_AUTH_FAILED, "Unlock failed (wrong passphrase or corrupt vault)", cause = it) }
-        })
+        }
     } finally {
         // D10: same contract as initialize() - the passphrase array is wiped
         // before returning, whether the unlock succeeded or failed.
@@ -183,7 +181,7 @@ class FileVaultStore(
     @Synchronized
     override fun put(source: BufferedSource, meta: MediaMeta, derivedFrom: VaultId?): AppResult<VaultEntry> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
-        return runCatching {
+        return appResultOf(ErrorCode.IO_ERROR, "Failed to store object in vault") {
             fs.createDirectories(objectsDir)
             val id = VaultId(UUID.randomUUID().toString())
             val objPath = objectsDir / "${id.value}.chk"
@@ -211,15 +209,13 @@ class FileVaultStore(
                 // the per-object key in memory.
                 dek.fill(0.toByte())
             }
-        }.fold(onSuccess = { Result.success(it) }, onFailure = {
-            when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.IO_ERROR, "Failed to store object in vault", cause = it) }
-        })
+        }
     }
 
     @Synchronized
     override fun open(id: VaultId): AppResult<DecryptedObject> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
-        return runCatching {
+        return appResultOf(ErrorCode.IO_ERROR, "Failed to open vault object") {
             val entry = readIndex(state).getOrThrow().entries.firstOrNull { it.id == id }
                 ?: return appFailure(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id")
             val objPath = objectsDir / "${id.value}.chk"
@@ -241,9 +237,7 @@ class FileVaultStore(
             } finally {
                 src.close()
             }
-        }.fold(onSuccess = { Result.success(it) }, onFailure = {
-            when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.IO_ERROR, "Failed to open vault object", cause = it) }
-        })
+        }
     }
 
     @Synchronized
@@ -258,7 +252,7 @@ class FileVaultStore(
     @Synchronized
     override fun delete(id: VaultId): AppResult<Unit> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
-        return runCatching {
+        return appResultOf(ErrorCode.IO_ERROR, "Delete failed") {
             val index = readIndex(state).getOrThrow()
             if (!index.entries.removeIf { it.id == id }) throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
             // D3: persist the index BEFORE removing the object file. If this
@@ -269,12 +263,12 @@ class FileVaultStore(
             writeIndex(index, state)
             val objPath = objectsDir / "${id.value}.chk"
             if (fs.exists(objPath)) fs.delete(objPath)
-        }.fold(onSuccess = { Result.success(Unit) }, onFailure = { if (it is AppException) Result.failure(it) else appFailure(ErrorCode.IO_ERROR, "Delete failed", cause = it) })
+        }
     }
     @Synchronized
     override fun updateMeta(id: VaultId, meta: MediaMeta): AppResult<VaultEntry> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
-        return runCatching {
+        return appResultOf(ErrorCode.IO_ERROR, "Update failed") {
             val index = readIndex(state).getOrThrow()
             val i = index.entries.indexOfFirst { it.id == id }
             if (i < 0) throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
@@ -282,10 +276,10 @@ class FileVaultStore(
             index.entries[i] = updated
             writeIndex(index, state)
             updated
-        }.fold(onSuccess = { Result.success(it) }, onFailure = { if (it is AppException) Result.failure(it) else appFailure(ErrorCode.IO_ERROR, "Update failed", cause = it) })
+        }
     }
 
-    private fun readIndex(state: UnlockedState): AppResult<VaultIndex> = runCatching {
+    private fun readIndex(state: UnlockedState): AppResult<VaultIndex> = appResultOf(ErrorCode.VAULT_CORRUPT, "Failed to read vault index") {
         if (!fs.exists(indexPath)) return Result.success(VaultIndex())
         val signed = json.decodeFromString<SignedEncryptedIndex>(fs.read(indexPath) { readUtf8() })
         val ct = deb64(signed.ciphertextB64)
@@ -306,7 +300,7 @@ class FileVaultStore(
             // copy is the documented residual.
             plain.fill(0.toByte())
         }
-    }.fold(onSuccess = { Result.success(it) }, onFailure = { if (it is AppException) Result.failure(it) else appFailure(ErrorCode.VAULT_CORRUPT, "Failed to read vault index", cause = it) })
+    }
 
     private fun writeIndex(index: VaultIndex, state: UnlockedState) {
         val plain = json.encodeToString(index).toByteArray(Charsets.UTF_8)

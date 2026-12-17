@@ -74,4 +74,21 @@ typealias AppResult<T> = Result<T>
 fun <T> appFailure(code: ErrorCode, message: String, detail: String? = null, cause: Throwable? = null): AppResult<T> =
     Result.failure(AppException(AppError(code, message, detail, cause?.let { it::class.qualifiedName ?: it::class.simpleName }), cause))
 
+/**
+ * Runs [block] and maps whatever it throws to an [AppResult]: an [AppException]
+ * keeps its original [AppError], any other failure becomes [appFailure] with
+ * [code] and [message]. Inline so call sites can keep their non-local
+ * `return appFailure(...)` exits.
+ */
+inline fun <T> appResultOf(code: ErrorCode, message: String, block: () -> T): AppResult<T> =
+    runCatching(block).fold(
+        onSuccess = { Result.success(it) },
+        onFailure = {
+            when (it) {
+                is AppException -> Result.failure(it)
+                else -> appFailure(code, message, cause = it)
+            }
+        },
+    )
+
 class AppException(val error: AppError, cause: Throwable? = null) : RuntimeException(error.message, cause)

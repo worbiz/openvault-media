@@ -6,7 +6,7 @@ import okio.sink
 import java.io.File
 
 class DesktopExportService(private val vault: VaultStore) : ExportService {
-    override fun export(id: VaultId, target: ExportTarget): AppResult<ExportResult> = runCatching {
+    override fun export(id: VaultId, target: ExportTarget): AppResult<ExportResult> = appResultOf(ErrorCode.EXPORT_FAILED, "Export failed") {
         val t = target as? ExportTarget.FilePath
             ?: return appFailure(ErrorCode.INVALID_ARGUMENT, "Desktop export requires FilePath target")
         val obj = vault.open(id).getOrElse { return Result.failure(it) }
@@ -26,5 +26,5 @@ class DesktopExportService(private val vault: VaultStore) : ExportService {
         } catch (e: Throwable) {
             tmp.delete(); throw e
         }
-    }.fold(onSuccess = { Result.success(it) }, onFailure = { appFailure(ErrorCode.EXPORT_FAILED, "Export failed", cause = it) })
+    }
 }

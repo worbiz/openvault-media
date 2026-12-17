@@ -18,7 +18,7 @@ class FfMetadataService(
     private val tempDir: File = File(System.getProperty("java.io.tmpdir"), "opencode-meta"),
 ) : MetadataService {
 
-    override fun read(id: VaultId): AppResult<Map<String, String>> = runCatching {
+    override fun read(id: VaultId): AppResult<Map<String, String>> = appResultOf(ErrorCode.METADATA_FAILED, "Metadata read failed") {
         val src = vault.open(id).getOrElse { return Result.failure(it) }
         tempDir.mkdirs()
         val tmp = File(tempDir, "meta-${id.value}.${src.entry.meta.extension}")
@@ -35,7 +35,7 @@ class FfMetadataService(
                 .filter { (k, v) -> k.startsWith("TAG:") || k == "duration" || k == "bit_rate" || k == "format_name" }
                 .associate { (k, v) -> k.removePrefix("TAG:") to v }
         } finally { tmp.delete() }
-    }.fold(onSuccess = { Result.success(it) }, onFailure = { appFailure(ErrorCode.METADATA_FAILED, "Metadata read failed", cause = it) })
+    }
 
     override fun write(id: VaultId, patch: Map<String, String?>): AppResult<VaultEntry> = runCatching {
         val src = vault.open(id).getOrElse { return Result.failure(it) }
