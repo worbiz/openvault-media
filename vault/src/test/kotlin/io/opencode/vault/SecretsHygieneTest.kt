@@ -1,5 +1,6 @@
 package io.opencode.vault
 
+import io.opencode.vaultdomain.AppResult
 import io.opencode.vaultdomain.MediaMeta
 import okio.Buffer
 import okio.FileSystem
@@ -120,9 +121,36 @@ class SecretsHygieneTest {
 
         assertTrue(chunks.isNotEmpty(), "expected at least one encrypted chunk")
         // These are the very array instances put() created for each chunk; once the
-        // call returns they must hold no plaintext anymore.
+        // call returns they must hold no plaintext anymore. put() also calls
+        // writeIndex(), which encrypts the index JSON (titles/URLs) - that array is
+        // observed here as well and must be wiped too.
         chunks.forEach { chunk ->
             assertTrue(chunk.all { it == 0.toByte() }, "plaintext chunk was not zeroized after put()")
+        }
+    }
+
+    @Test
+    fun `open zeroizes the decrypted chunks after copying them`() {
+        val root = Files.createTempDirectory("ov-d12-read").toString().toPath()
+        val decrypted = mutableListOf<ByteArray>()
+        val observingCrypto = object : VaultCrypto() {
+            override fun xchachaDecrypt(key: ByteArray, box: AeadBox, aad: ByteArray): AppResult<ByteArray> {
+                return super.xchachaDecrypt(key, box, aad).also { r -> r.getOrNull()?.let { decrypted += it } }
+            }
+        }
+        val store = newStore(root, observingCrypto)
+        store.initialize(passphrase()).getOrThrow()
+        val id = store.put(Buffer().write(payload(9)), meta("hygiene-read")).getOrThrow().id
+
+        store.open(id).getOrThrow()
+
+        assertTrue(decrypted.isNotEmpty(), "expected at least one decrypted chunk")
+        // readIndex() hands the decrypted index JSON and open() hands each decrypted
+        // media chunk to the caller; both are copies made for this call only and must
+        // not survive it. (The okio buffer inside DecryptedObject is the intended
+        // output and is owned by the caller.)
+        decrypted.forEach { chunk ->
+            assertTrue(chunk.all { it == 0.toByte() }, "decrypted plaintext was not zeroized after open()")
         }
     }
 }

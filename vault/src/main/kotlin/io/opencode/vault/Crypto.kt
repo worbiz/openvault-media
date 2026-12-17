@@ -272,7 +272,7 @@ open class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
     }
 
     open fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox = aeadEncrypt(key, plaintext, aad)
-    fun xchachaDecrypt(key: ByteArray, box: AeadBox, aad: ByteArray): AppResult<ByteArray> = aeadDecrypt(key, box, aad)
+    open fun xchachaDecrypt(key: ByteArray, box: AeadBox, aad: ByteArray): AppResult<ByteArray> = aeadDecrypt(key, box, aad)
 
     private fun hkdfSha256(ikm: ByteArray, salt: ByteArray = ByteArray(32), info: ByteArray, length: Int): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")

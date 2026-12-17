@@ -267,7 +267,10 @@ class FileVaultStore(
                 val chunk = crypto.xchachaDecrypt(dek, AeadBox(nonce, ct), id.value.toByteArray()).getOrElse {
                     src.close(); dek.fill(0.toByte()); throw (it as? AppException ?: AppException(AppError(ErrorCode.CRYPTO_ERROR, it.message ?: "decrypt failed"), it))
                 }
+                // D12: the decrypted chunk is copied into the okio buffer above, so
+                // this array must not outlive the copy - wipe it right away.
                 plain.write(chunk)
+                chunk.fill(0.toByte())
             }
             src.close(); dek.fill(0.toByte())
             DecryptedObject(entry, plain)
