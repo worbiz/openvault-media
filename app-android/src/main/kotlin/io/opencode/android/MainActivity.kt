@@ -16,6 +16,7 @@ import io.opencode.engine.YtDlpEngineAdapter
 import io.opencode.media.FfmpegTranscoder
 import io.opencode.vault.FileVaultStore
 import io.opencode.vaultdomain.*
+import okio.Path.Companion.toOkioPath
 import okio.buffer
 import okio.sink
 import okio.source
