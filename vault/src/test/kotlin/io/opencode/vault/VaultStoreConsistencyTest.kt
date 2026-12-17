@@ -101,8 +101,9 @@ class VaultStoreConsistencyTest {
     fun `lock waits for in-flight put and leaves the index readable`() {
         val root = Files.createTempDirectory("ov-d2").toString().toPath()
         val store = newStore(root)
-        val pass = "correct horse battery staple".toCharArray()
-        store.initialize(pass).getOrThrow()
+        // Fresh array per call: the store zeroizes the passphrase it is given (D10).
+        val pass = "correct horse battery staple"
+        store.initialize(pass.toCharArray()).getOrThrow()
 
         val enteredRead = CountDownLatch(1)
         val releaseRead = CountDownLatch(1)
@@ -129,7 +130,7 @@ class VaultStoreConsistencyTest {
         assertFalse(store.isUnlocked, "lock() must still take effect once the put finished")
         // If lock() had zeroized dekMaster/mldsaPrivate mid-put, this index write
         // would be signed with zeroized keys and could never be verified again.
-        assertTrue(store.unlock(pass).isSuccess, "unlock failed - index was corrupted by zeroized keys")
+        assertTrue(store.unlock(pass.toCharArray()).isSuccess, "unlock failed - index was corrupted by zeroized keys")
         assertEquals(1, store.list().getOrThrow().size, "entry must survive lock() racing put()")
     }
 
@@ -146,8 +147,7 @@ class VaultStoreConsistencyTest {
             }
         }
         val store = newStore(root, flaky)
-        val pass = "correct horse battery staple".toCharArray()
-        store.initialize(pass).getOrThrow()
+        store.initialize("correct horse battery staple".toCharArray()).getOrThrow()
         val data = payload(3)
         val entry = store.put(Buffer().write(data), meta("victim")).getOrThrow()
 

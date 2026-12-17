@@ -79,7 +79,8 @@ data class KdfParams(
  *
  * Vault header is versioned for migration to FIPS 204 final ML-DSA-87 encoding.
  */
-class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
+/** `open` so tests can subclass it and observe what plaintext/keys are handed to the cipher. */
+open class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
     init { CryptoBootstrap.ensure() }
 
     fun generateHybridKem(): HybridKemKeyPair {
@@ -263,7 +264,7 @@ class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
         return out
     }
 
-    fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox = aeadEncrypt(key, plaintext, aad)
+    open fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox = aeadEncrypt(key, plaintext, aad)
     fun xchachaDecrypt(key: ByteArray, box: AeadBox, aad: ByteArray): AppResult<ByteArray> = aeadDecrypt(key, box, aad)
 
     private fun hkdfSha256(ikm: ByteArray, salt: ByteArray = ByteArray(32), info: ByteArray, length: Int): ByteArray {

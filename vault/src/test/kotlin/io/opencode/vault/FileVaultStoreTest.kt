@@ -16,11 +16,13 @@ class FileVaultStoreTest {
         fs.createDirectories(root)
         val store = FileVaultStore(root = root, fs = fs, crypto = VaultCrypto())
 
-        val pass = "correct horse battery staple".toCharArray()
-        assertTrue(store.initialize(pass).isSuccess)
+        // Fresh array per call: the store zeroizes the passphrase array it is
+        // handed (D10), so the same instance must not be reused across calls.
+        val pass = "correct horse battery staple"
+        assertTrue(store.initialize(pass.toCharArray()).isSuccess)
         store.lock()
         assertTrue(!store.isUnlocked)
-        assertTrue(store.unlock(pass).isSuccess)
+        assertTrue(store.unlock(pass.toCharArray()).isSuccess)
         assertTrue(store.isUnlocked)
 
         val payload = "hello secret media ".repeat(2000).toByteArray()
