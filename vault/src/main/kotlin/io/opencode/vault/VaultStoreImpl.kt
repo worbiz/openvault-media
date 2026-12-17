@@ -9,7 +9,6 @@ import okio.BufferedSource
 import okio.FileSystem
 import okio.Path
 import okio.buffer
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
@@ -190,43 +189,16 @@ class FileVaultStore(
             val objPath = objectsDir / "${id.value}.chk"
             val (dek, wrappedDek) = crypto.encapsulateForRecipient(state.mlkemPublic, state.x25519Public)
             try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                var plainSize = 0L
                 val tmp = objectsDir / "${id.value}.tmp"
-                fs.sink(tmp).buffer().use { out ->
-                    out.writeUtf8("OV01")
-                    writeInt(out, wrappedDek.size)
-                    out.write(wrappedDek)
-                    val chunkSize = 1024 * 1024
-                    val buf = ByteArray(chunkSize)
-                    try {
-                        while (true) {
-                            val read = source.read(buf, 0, chunkSize)
-                            if (read <= 0) break
-                            // D12: this copy carries the plaintext of the chunk and
-                            // must not outlive the encryption right below.
-                            val plain = buf.copyOf(read)
-                            try {
-                                digest.update(plain, 0, read)
-                                plainSize += read
-                                val box = crypto.xchachaEncrypt(dek, plain, aad = id.value.toByteArray())
-                                writeInt(out, box.nonce.size); out.write(box.nonce)
-                                writeInt(out, box.ciphertext.size); out.write(box.ciphertext)
-                            } finally {
-                                plain.fill(0.toByte())
-                            }
-                        }
-                    } finally {
-                        // D12: the 1 MB scratch buffer held plaintext as well.
-                        buf.fill(0.toByte())
-                    }
+                val stats = fs.sink(tmp).buffer().use { out ->
+                    ObjectContainer.write(out, crypto, id.value, dek, wrappedDek, source)
                 }
                 fs.atomicMove(tmp, objPath)
                 val encryptedSize = fs.metadata(objPath).size ?: -1L
                 val entry = VaultEntry(
-                    id = id, meta = meta.copy(sizeBytes = plainSize),
+                    id = id, meta = meta.copy(sizeBytes = stats.plainSizeBytes),
                     storedAtEpochMs = Instant.now().toEpochMilli(), encryptedSizeBytes = encryptedSize,
-                    sha256Hex = digest.digest().joinToString("") { "%02x".format(it) },
+                    sha256Hex = stats.sha256Hex,
                     derivedFrom = derivedFrom, kind = kindFor(meta),
                 )
                 val index = readIndex(state).getOrThrow()
@@ -253,27 +225,22 @@ class FileVaultStore(
             val objPath = objectsDir / "${id.value}.chk"
             if (!fs.exists(objPath)) return appFailure(ErrorCode.VAULT_CORRUPT, "Missing vault object for $id")
             val src = fs.source(objPath).buffer()
-            val magic = src.readUtf8(4)
-            if (magic != "OV01") { src.close(); return appFailure(ErrorCode.VAULT_CORRUPT, "Bad object header for $id") }
-            val wrappedLen = readInt(src)
-            val wrappedDek = src.readByteArray(wrappedLen.toLong())
-            val dek = crypto.decapsulate(state.mlkemPrivate, state.x25519Private, wrappedDek).getOrElse {
-                src.close(); throw (it as? AppException ?: AppException(AppError(ErrorCode.CRYPTO_ERROR, it.message ?: "decapsulate failed"), it))
-            }
-            val plain = Buffer()
-            while (!src.exhausted()) {
-                val nonceLen = readInt(src); val nonce = src.readByteArray(nonceLen.toLong())
-                val ctLen = readInt(src); val ct = src.readByteArray(ctLen.toLong())
-                val chunk = crypto.xchachaDecrypt(dek, AeadBox(nonce, ct), id.value.toByteArray()).getOrElse {
-                    src.close(); dek.fill(0.toByte()); throw (it as? AppException ?: AppException(AppError(ErrorCode.CRYPTO_ERROR, it.message ?: "decrypt failed"), it))
+            try {
+                val container = ObjectContainerReader(src, crypto, id.value)
+                val dek = crypto.decapsulate(state.mlkemPrivate, state.x25519Private, container.wrappedDek).getOrElse {
+                    throw (it as? AppException ?: AppException(AppError(ErrorCode.CRYPTO_ERROR, it.message ?: "decapsulate failed"), it))
                 }
-                // D12: the decrypted chunk is copied into the okio buffer above, so
-                // this array must not outlive the copy - wipe it right away.
-                plain.write(chunk)
-                chunk.fill(0.toByte())
+                try {
+                    val plain = Buffer()
+                    container.decryptInto(dek, plain)
+                    DecryptedObject(entry, plain)
+                } finally {
+                    // D12: wipe the per-object key on every path out of here.
+                    dek.fill(0.toByte())
+                }
+            } finally {
+                src.close()
             }
-            src.close(); dek.fill(0.toByte())
-            DecryptedObject(entry, plain)
         }.fold(onSuccess = { Result.success(it) }, onFailure = {
             when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.IO_ERROR, "Failed to open vault object", cause = it) }
         })
@@ -367,6 +334,4 @@ class FileVaultStore(
     }
     private fun b64(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)
     private fun deb64(s: String): ByteArray = java.util.Base64.getDecoder().decode(s)
-    private fun writeInt(sink: okio.BufferedSink, v: Int) { sink.writeByte((v ushr 24) and 0xff); sink.writeByte((v ushr 16) and 0xff); sink.writeByte((v ushr 8) and 0xff); sink.writeByte(v and 0xff) }
-    private fun readInt(source: BufferedSource): Int { val b0 = source.readByte().toInt() and 0xff; val b1 = source.readByte().toInt() and 0xff; val b2 = source.readByte().toInt() and 0xff; val b3 = source.readByte().toInt() and 0xff; return (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3 }
 }

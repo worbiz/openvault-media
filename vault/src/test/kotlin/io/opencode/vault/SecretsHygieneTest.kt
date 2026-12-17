@@ -109,9 +109,9 @@ class SecretsHygieneTest {
         val root = Files.createTempDirectory("ov-d12").toString().toPath()
         val chunks = mutableListOf<ByteArray>()
         val observingCrypto = object : VaultCrypto() {
-            override fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox {
+            override fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray, nonce: ByteArray): AeadBox {
                 chunks += plaintext
-                return super.xchachaEncrypt(key, plaintext, aad)
+                return super.xchachaEncrypt(key, plaintext, aad, nonce)
             }
         }
         val store = newStore(root, observingCrypto)

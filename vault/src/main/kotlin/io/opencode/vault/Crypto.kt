@@ -209,8 +209,12 @@ open class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
     fun randomBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }
     fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
-    fun aeadEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox {
-        val nonce = randomBytes(24)
+    /**
+     * XChaCha20-Poly1305. [nonce] must never repeat for a given [key]; the
+     * default draws fresh random bytes. An explicit nonce exists for golden
+     * test vectors only - reusing a (key, nonce) pair breaks the cipher.
+     */
+    fun aeadEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray, nonce: ByteArray = randomBytes(24)): AeadBox {
         val subKey = hchacha20(key.copyOf(32), nonce.copyOfRange(0, 16))
         val chachaNonce = ByteArray(12)
         System.arraycopy(nonce, 16, chachaNonce, 4, 8) // 4 zero bytes + last 8 bytes of 24-byte nonce
@@ -271,7 +275,8 @@ open class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
         return out
     }
 
-    open fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray): AeadBox = aeadEncrypt(key, plaintext, aad)
+    open fun xchachaEncrypt(key: ByteArray, plaintext: ByteArray, aad: ByteArray, nonce: ByteArray = randomBytes(24)): AeadBox =
+        aeadEncrypt(key, plaintext, aad, nonce)
     open fun xchachaDecrypt(key: ByteArray, box: AeadBox, aad: ByteArray): AppResult<ByteArray> = aeadDecrypt(key, box, aad)
 
     private fun hkdfSha256(ikm: ByteArray, salt: ByteArray = ByteArray(32), info: ByteArray, length: Int): ByteArray {
