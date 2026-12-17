@@ -19,6 +19,7 @@ import org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyPairGenerator
 import org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters
 import org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters
 import org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters
+import java.nio.CharBuffer
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -121,11 +122,19 @@ open class VaultCrypto(private val random: SecureRandom = SecureRandom()) {
         val gen = Argon2BytesGenerator()
         gen.init(p)
         val out = ByteArray(params.hashLength)
-        val passBytes = passphrase.concatToString().toByteArray(Charsets.UTF_8)
+        // D11: encode the passphrase without materializing it as a String. A String
+        // copy of the passphrase can never be wiped; CharBuffer.wrap() does not copy
+        // the characters and the encoder's heap buffer is zeroized below. The UTF-8
+        // bytes are identical to String(passphrase).toByteArray(UTF_8), so existing
+        // vault files keep unlocking (pinned by SecretsHygieneTest).
+        val encoded = Charsets.UTF_8.encode(CharBuffer.wrap(passphrase))
+        val passBytes = ByteArray(encoded.remaining())
         try {
+            encoded.get(passBytes)
             gen.generateBytes(passBytes, out)
         } finally {
             fillZero(passBytes)
+            if (encoded.hasArray()) fillZero(encoded.array())
         }
         return out
     }

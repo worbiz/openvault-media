@@ -14,10 +14,22 @@ data class DownloadArtifact(
     val meta: MediaMeta,
 )
 
+/**
+ * Encrypted media vault.
+ *
+ * Passphrase contract (D10): [initialize] and [unlock] zeroize the [CharArray]
+ * they are handed before returning - on the success path and on every failure
+ * path alike. Callers must therefore pass a fresh array per call and must not
+ * reuse it afterwards: the second call would receive an already wiped passphrase.
+ */
 interface VaultStore {
     val isUnlocked: Boolean
     fun exists(): Boolean
+
+    /** Creates a new vault. Zeroizes [passphrase] before returning. */
     fun initialize(passphrase: CharArray): AppResult<Unit>
+
+    /** Unlocks an existing vault. Zeroizes [passphrase] before returning. */
     fun unlock(passphrase: CharArray): AppResult<Unit>
     fun lock()
     fun put(source: BufferedSource, meta: MediaMeta, derivedFrom: VaultId? = null): AppResult<VaultEntry>

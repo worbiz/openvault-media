@@ -88,9 +88,15 @@ private fun AndroidApp(
         OutlinedTextField(pass, { pass = it }, label = { Text("Passphrase") }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
+                // The store zeroizes the array it is handed (D10), so a fresh one
+                // per click is all that is needed. The field itself is cleared on
+                // success so the passphrase String does not stay in the Compose
+                // state (D9); on failure it is kept so a typo can be corrected
+                // without retyping.
                 val p = pass.toCharArray()
                 val r = if (vault.exists()) vault.unlock(p) else vault.initialize(p)
-                status = r.fold({ "Unlocked" }, { err -> err.message ?: "Vault error" }); if (r.isSuccess) refresh()
+                status = r.fold({ "Unlocked" }, { err -> err.message ?: "Vault error" })
+                if (r.isSuccess) { pass = ""; refresh() }
             }) { Text(if (vault.exists()) "Unlock" else "Init") }
             OutlinedButton(onClick = { vault.lock(); entries = emptyList(); status = "Locked" }) { Text("Lock") }
         }

@@ -50,6 +50,12 @@ data class SignedEncryptedIndex(
     val signatureB64: String,
 )
 
+/**
+ * U+0000 - the character used to wipe passphrase arrays (D10).
+ * Named so the finally-blocks in initialize()/unlock() read clearly.
+ */
+private const val WIPED_PASSPHRASE_CHAR = '\u0000'
+
 class FileVaultStore(
     private val root: Path,
     private val fs: FileSystem = FileSystem.SYSTEM,
@@ -102,61 +108,75 @@ class FileVaultStore(
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Synchronized
-    override fun initialize(passphrase: CharArray): AppResult<Unit> = runCatching {
-        if (exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault already exists at $root")
-        fs.createDirectories(objectsDir)
-        val salt = crypto.randomBytes(16)
-        val kdfParams = KdfParams()
-        val kek = crypto.deriveKek(passphrase, salt, kdfParams)
-        val kem = crypto.generateHybridKem()
-        val sig = crypto.generateHybridSig()
-        val dekMaster = crypto.randomBytes(32)
+    override fun initialize(passphrase: CharArray): AppResult<Unit> = try {
+        runCatching {
+            if (exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault already exists at $root")
+            fs.createDirectories(objectsDir)
+            val salt = crypto.randomBytes(16)
+            val kdfParams = KdfParams()
+            val kek = crypto.deriveKek(passphrase, salt, kdfParams)
+            val kem = crypto.generateHybridKem()
+            val sig = crypto.generateHybridSig()
+            val dekMaster = crypto.randomBytes(32)
 
-        fun enc(plain: ByteArray, aad: String): AeadBox = crypto.wrap(kek, plain, aad.toByteArray())
-        val wMlkem = enc(kem.mlkemPrivate, "mlkem-private")
-        val wX = enc(kem.x25519Private, "x25519-private")
-        val wDsa = enc(sig.mldsaPrivate, "mldsa-private")
-        val wDek = enc(dekMaster, "dek-master")
+            fun enc(plain: ByteArray, aad: String): AeadBox = crypto.wrap(kek, plain, aad.toByteArray())
+            val wMlkem = enc(kem.mlkemPrivate, "mlkem-private")
+            val wX = enc(kem.x25519Private, "x25519-private")
+            val wDsa = enc(sig.mldsaPrivate, "mldsa-private")
+            val wDek = enc(dekMaster, "dek-master")
 
-        val header = VaultHeader(saltB64 = b64(salt), createdAtEpochMs = Instant.now().toEpochMilli(), kdfParams = kdfParams)
-        val keys = WrappedKeysFile(
-            mlkemPublicB64 = b64(kem.mlkemPublic),
-            wrappedMlkemPrivateB64 = b64(wMlkem.ciphertext), mlkemPrivNonceB64 = b64(wMlkem.nonce),
-            x25519PublicB64 = b64(kem.x25519Public),
-            wrappedX25519PrivateB64 = b64(wX.ciphertext), x25519PrivNonceB64 = b64(wX.nonce),
-            mldsaPublicB64 = b64(sig.mldsaPublic),
-            wrappedMldsaPrivateB64 = b64(wDsa.ciphertext), mldsaPrivNonceB64 = b64(wDsa.nonce),
-            wrappedDekMasterB64 = b64(wDek.ciphertext), dekNonceB64 = b64(wDek.nonce),
-        )
-        atomicWrite(headerPath, json.encodeToString(header))
-        atomicWrite(keysPath, json.encodeToString(keys))
+            val header = VaultHeader(saltB64 = b64(salt), createdAtEpochMs = Instant.now().toEpochMilli(), kdfParams = kdfParams)
+            val keys = WrappedKeysFile(
+                mlkemPublicB64 = b64(kem.mlkemPublic),
+                wrappedMlkemPrivateB64 = b64(wMlkem.ciphertext), mlkemPrivNonceB64 = b64(wMlkem.nonce),
+                x25519PublicB64 = b64(kem.x25519Public),
+                wrappedX25519PrivateB64 = b64(wX.ciphertext), x25519PrivNonceB64 = b64(wX.nonce),
+                mldsaPublicB64 = b64(sig.mldsaPublic),
+                wrappedMldsaPrivateB64 = b64(wDsa.ciphertext), mldsaPrivNonceB64 = b64(wDsa.nonce),
+                wrappedDekMasterB64 = b64(wDek.ciphertext), dekNonceB64 = b64(wDek.nonce),
+            )
+            atomicWrite(headerPath, json.encodeToString(header))
+            atomicWrite(keysPath, json.encodeToString(keys))
 
-        val state = UnlockedState(kem.mlkemPublic, kem.mlkemPrivate, kem.x25519Public, kem.x25519Private, sig.mldsaPublic, sig.mldsaPrivate, dekMaster)
-        writeIndex(VaultIndex(), state)
-        kek.fill(0.toByte())
-        unlocked = state
-    }.fold(onSuccess = { Result.success(Unit) }, onFailure = { appFailure(ErrorCode.CRYPTO_ERROR, "Failed to initialize vault", cause = it) })
+            val state = UnlockedState(kem.mlkemPublic, kem.mlkemPrivate, kem.x25519Public, kem.x25519Private, sig.mldsaPublic, sig.mldsaPrivate, dekMaster)
+            writeIndex(VaultIndex(), state)
+            kek.fill(0.toByte())
+            unlocked = state
+        }.fold(onSuccess = { Result.success(Unit) }, onFailure = { appFailure(ErrorCode.CRYPTO_ERROR, "Failed to initialize vault", cause = it) })
+    } finally {
+        // D10: the caller's passphrase array is zeroized before we return - on the
+        // success path, on every failure path and on the early "already exists"
+        // return above. Callers must hand in a fresh array per call and must not
+        // reuse it afterwards (documented on VaultStore in Ports.kt).
+        passphrase.fill(WIPED_PASSPHRASE_CHAR)
+    }
 
     @Synchronized
-    override fun unlock(passphrase: CharArray): AppResult<Unit> = runCatching {
-        if (!exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault does not exist at $root")
-        val header = json.decodeFromString<VaultHeader>(fs.read(headerPath) { readUtf8() })
-        val keys = json.decodeFromString<WrappedKeysFile>(fs.read(keysPath) { readUtf8() })
-        val kek = crypto.deriveKek(passphrase, deb64(header.saltB64), header.kdfParams)
-        fun dec(ctB64: String, nonceB64: String, aad: String): ByteArray =
-            crypto.unwrap(kek, AeadBox(deb64(nonceB64), deb64(ctB64)), aad.toByteArray()).getOrElse { throw it }
-        val mlkemPriv = dec(keys.wrappedMlkemPrivateB64, keys.mlkemPrivNonceB64, "mlkem-private")
-        val xPriv = dec(keys.wrappedX25519PrivateB64, keys.x25519PrivNonceB64, "x25519-private")
-        val dsaPriv = dec(keys.wrappedMldsaPrivateB64, keys.mldsaPrivNonceB64, "mldsa-private")
-        val dekMaster = dec(keys.wrappedDekMasterB64, keys.dekNonceB64, "dek-master")
-        kek.fill(0.toByte())
-        val state = UnlockedState(deb64(keys.mlkemPublicB64), mlkemPriv, deb64(keys.x25519PublicB64), xPriv, deb64(keys.mldsaPublicB64), dsaPriv, dekMaster)
-        // verify index readability/signature on unlock
-        readIndex(state).getOrElse { state.zeroize(); throw it }
-        unlocked = state
-    }.fold(onSuccess = { Result.success(Unit) }, onFailure = {
-        when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.VAULT_AUTH_FAILED, "Unlock failed (wrong passphrase or corrupt vault)", cause = it) }
-    })
+    override fun unlock(passphrase: CharArray): AppResult<Unit> = try {
+        runCatching {
+            if (!exists()) return appFailure(ErrorCode.INVALID_ARGUMENT, "Vault does not exist at $root")
+            val header = json.decodeFromString<VaultHeader>(fs.read(headerPath) { readUtf8() })
+            val keys = json.decodeFromString<WrappedKeysFile>(fs.read(keysPath) { readUtf8() })
+            val kek = crypto.deriveKek(passphrase, deb64(header.saltB64), header.kdfParams)
+            fun dec(ctB64: String, nonceB64: String, aad: String): ByteArray =
+                crypto.unwrap(kek, AeadBox(deb64(nonceB64), deb64(ctB64)), aad.toByteArray()).getOrElse { throw it }
+            val mlkemPriv = dec(keys.wrappedMlkemPrivateB64, keys.mlkemPrivNonceB64, "mlkem-private")
+            val xPriv = dec(keys.wrappedX25519PrivateB64, keys.x25519PrivNonceB64, "x25519-private")
+            val dsaPriv = dec(keys.wrappedMldsaPrivateB64, keys.mldsaPrivNonceB64, "mldsa-private")
+            val dekMaster = dec(keys.wrappedDekMasterB64, keys.dekNonceB64, "dek-master")
+            kek.fill(0.toByte())
+            val state = UnlockedState(deb64(keys.mlkemPublicB64), mlkemPriv, deb64(keys.x25519PublicB64), xPriv, deb64(keys.mldsaPublicB64), dsaPriv, dekMaster)
+            // verify index readability/signature on unlock
+            readIndex(state).getOrElse { state.zeroize(); throw it }
+            unlocked = state
+        }.fold(onSuccess = { Result.success(Unit) }, onFailure = {
+            when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.VAULT_AUTH_FAILED, "Unlock failed (wrong passphrase or corrupt vault)", cause = it) }
+        })
+    } finally {
+        // D10: same contract as initialize() - the passphrase array is wiped
+        // before returning, whether the unlock succeeded or failed.
+        passphrase.fill(WIPED_PASSPHRASE_CHAR)
+    }
 
     @Synchronized
     override fun lock() { unlocked?.zeroize(); unlocked = null }
@@ -169,39 +189,56 @@ class FileVaultStore(
             val id = VaultId(UUID.randomUUID().toString())
             val objPath = objectsDir / "${id.value}.chk"
             val (dek, wrappedDek) = crypto.encapsulateForRecipient(state.mlkemPublic, state.x25519Public)
-            val digest = MessageDigest.getInstance("SHA-256")
-            var plainSize = 0L
-            val tmp = objectsDir / "${id.value}.tmp"
-            fs.sink(tmp).buffer().use { out ->
-                out.writeUtf8("OV01")
-                writeInt(out, wrappedDek.size)
-                out.write(wrappedDek)
-                val chunkSize = 1024 * 1024
-                val buf = ByteArray(chunkSize)
-                while (true) {
-                    val read = source.read(buf, 0, chunkSize)
-                    if (read <= 0) break
-                    val plain = buf.copyOf(read)
-                    digest.update(plain, 0, read)
-                    plainSize += read
-                    val box = crypto.xchachaEncrypt(dek, plain, aad = id.value.toByteArray())
-                    writeInt(out, box.nonce.size); out.write(box.nonce)
-                    writeInt(out, box.ciphertext.size); out.write(box.ciphertext)
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                var plainSize = 0L
+                val tmp = objectsDir / "${id.value}.tmp"
+                fs.sink(tmp).buffer().use { out ->
+                    out.writeUtf8("OV01")
+                    writeInt(out, wrappedDek.size)
+                    out.write(wrappedDek)
+                    val chunkSize = 1024 * 1024
+                    val buf = ByteArray(chunkSize)
+                    try {
+                        while (true) {
+                            val read = source.read(buf, 0, chunkSize)
+                            if (read <= 0) break
+                            // D12: this copy carries the plaintext of the chunk and
+                            // must not outlive the encryption right below.
+                            val plain = buf.copyOf(read)
+                            try {
+                                digest.update(plain, 0, read)
+                                plainSize += read
+                                val box = crypto.xchachaEncrypt(dek, plain, aad = id.value.toByteArray())
+                                writeInt(out, box.nonce.size); out.write(box.nonce)
+                                writeInt(out, box.ciphertext.size); out.write(box.ciphertext)
+                            } finally {
+                                plain.fill(0.toByte())
+                            }
+                        }
+                    } finally {
+                        // D12: the 1 MB scratch buffer held plaintext as well.
+                        buf.fill(0.toByte())
+                    }
                 }
+                fs.atomicMove(tmp, objPath)
+                val encryptedSize = fs.metadata(objPath).size ?: -1L
+                val entry = VaultEntry(
+                    id = id, meta = meta.copy(sizeBytes = plainSize),
+                    storedAtEpochMs = Instant.now().toEpochMilli(), encryptedSizeBytes = encryptedSize,
+                    sha256Hex = digest.digest().joinToString("") { "%02x".format(it) },
+                    derivedFrom = derivedFrom, kind = kindFor(meta),
+                )
+                val index = readIndex(state).getOrThrow()
+                index.entries.add(entry)
+                writeIndex(index, state)
+                entry
+            } finally {
+                // D12: wipe the DEK on the failure path too - previously the wipe
+                // only ran after a successful write, so an error mid-upload left
+                // the per-object key in memory.
+                dek.fill(0.toByte())
             }
-            dek.fill(0.toByte())
-            fs.atomicMove(tmp, objPath)
-            val encryptedSize = fs.metadata(objPath).size ?: -1L
-            val entry = VaultEntry(
-                id = id, meta = meta.copy(sizeBytes = plainSize),
-                storedAtEpochMs = Instant.now().toEpochMilli(), encryptedSizeBytes = encryptedSize,
-                sha256Hex = digest.digest().joinToString("") { "%02x".format(it) },
-                derivedFrom = derivedFrom, kind = kindFor(meta),
-            )
-            val index = readIndex(state).getOrThrow()
-            index.entries.add(entry)
-            writeIndex(index, state)
-            entry
         }.fold(onSuccess = { Result.success(it) }, onFailure = {
             when (it) { is AppException -> Result.failure(it) else -> appFailure(ErrorCode.IO_ERROR, "Failed to store object in vault", cause = it) }
         })
