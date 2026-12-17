@@ -328,15 +328,28 @@ class FileVaultStore(
         }
         val plain = crypto.xchachaDecrypt(state.dekMaster, AeadBox(nonce, ct), "vault-index".toByteArray())
             .getOrElse { throw it }
-        json.decodeFromString<VaultIndex>(plain.toString(Charsets.UTF_8))
+        try {
+            json.decodeFromString<VaultIndex>(plain.toString(Charsets.UTF_8))
+        } finally {
+            // D12: wipe the decrypted index JSON (titles/URLs) as soon as it is
+            // parsed. kotlinx.serialization needs a String here, so that short-lived
+            // copy is the documented residual.
+            plain.fill(0.toByte())
+        }
     }.fold(onSuccess = { Result.success(it) }, onFailure = { if (it is AppException) Result.failure(it) else appFailure(ErrorCode.VAULT_CORRUPT, "Failed to read vault index", cause = it) })
 
     private fun writeIndex(index: VaultIndex, state: UnlockedState) {
         val plain = json.encodeToString(index).toByteArray(Charsets.UTF_8)
-        val box = crypto.xchachaEncrypt(state.dekMaster, plain, "vault-index".toByteArray())
-        val sig = crypto.signManifest(state.mldsaPrivate, box.nonce + box.ciphertext)
-        val payload = SignedEncryptedIndex(nonceB64 = b64(box.nonce), ciphertextB64 = b64(box.ciphertext), signatureB64 = b64(sig))
-        atomicWrite(indexPath, json.encodeToString(payload))
+        try {
+            val box = crypto.xchachaEncrypt(state.dekMaster, plain, "vault-index".toByteArray())
+            val sig = crypto.signManifest(state.mldsaPrivate, box.nonce + box.ciphertext)
+            val payload = SignedEncryptedIndex(nonceB64 = b64(box.nonce), ciphertextB64 = b64(box.ciphertext), signatureB64 = b64(sig))
+            atomicWrite(indexPath, json.encodeToString(payload))
+        } finally {
+            // D12: the index JSON carries titles, source URLs and file names -
+            // wipe it once it is encrypted, on the failure path too.
+            plain.fill(0.toByte())
+        }
     }
 
     private fun atomicWrite(path: Path, content: String) {
