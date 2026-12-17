@@ -39,7 +39,15 @@ fi
 for abi in arm64-v8a armeabi-v7a x86_64; do
   d="$ROOT/packaging/bundles/android/$abi"
   if [ -d "$d" ]; then
-    check "$d/libffmpeg.so"; check "$d/libffprobe.so"; check "$d/libytdlp.so"
+    check "$d/libffmpeg.so"; check "$d/libffprobe.so"
+    # libytdlp.so only exists once the Android Python runtime blocker is solved
+    # and the matching YTDLP_ANDROID_* pin has been filled.
+    ABI_UP=$(echo "$abi" | tr '[:lower:]-' '[:upper:]_')
+    if grep -qE "^YTDLP_ANDROID_${ABI_UP}_URL=.+" "$LOCK"; then
+      check "$d/libytdlp.so"
+    else
+      echo "SKIP $d/libytdlp.so (YTDLP_ANDROID_${ABI_UP}_URL unfilled: needs Android Python runtime)"
+    fi
   fi
 done
 

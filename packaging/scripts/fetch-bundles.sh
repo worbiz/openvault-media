@@ -38,7 +38,28 @@ fetch "${JDK_WINDOWS_X64_URL:-}" "${JDK_WINDOWS_X64_SHA256:-}" "$ROOT/packaging/
 for abi in arm64-v8a armeabi-v7a x86_64; do
   ABI_UP=$(echo "$abi" | tr '[:lower:]-' '[:upper:]_')
   fetch "$(eval echo \${YTDLP_ANDROID_${ABI_UP}_URL:-})" "$(eval echo \${YTDLP_ANDROID_${ABI_UP}_SHA256:-})" "$ROOT/packaging/bundles/android/$abi/libytdlp.so"
-  fetch "$(eval echo \${FFMPEG_ANDROID_${ABI_UP}_URL:-})" "$(eval echo \${FFMPEG_ANDROID_${ABI_UP}_SHA256:-})" "$ROOT/packaging/bundles/android/$abi/ffmpeg.tar.xz"
+  fetch "$(eval echo \${FFMPEG_ANDROID_${ABI_UP}_URL:-})" "$(eval echo \${FFMPEG_ANDROID_${ABI_UP}_SHA256:-})" "$ROOT/packaging/bundles/android/$abi/ffmpeg.zip"
 done
 
-echo "Done. Unpack archives into expected bin/ layout, then run verify-bundles.sh."
+# Unpack the Android ffmpeg zips into the layout verify-bundles.sh expects.
+# Upstream zip layout: <abi>/bin/ffmpeg, <abi>/bin/ffprobe, <abi>/lib/*.so.
+# The app executes them from nativeLibraryDir, so they must be named
+# libffmpeg.so / libffprobe.so there (MainActivity + FfmpegTranscoder).
+unzip_quiet() { # zipfile destdir
+  if command -v unzip >/dev/null 2>&1; then unzip -qo "$1" -d "$2"
+  else python3 -m zipfile -e "$1" "$2"; fi
+}
+for abi in arm64-v8a armeabi-v7a x86_64; do
+  d="$ROOT/packaging/bundles/android/$abi"
+  [ -f "$d/ffmpeg.zip" ] || continue
+  tmp="$(mktemp -d)"
+  unzip_quiet "$d/ffmpeg.zip" "$tmp"
+  cp "$tmp/$abi/bin/ffmpeg"  "$d/libffmpeg.so"
+  cp "$tmp/$abi/bin/ffprobe" "$d/libffprobe.so"
+  cp "$tmp/$abi/lib/"*.so    "$d/"
+  chmod 755 "$d/libffmpeg.so" "$d/libffprobe.so"
+  rm -rf "$tmp"
+  echo "UNPACKED $d (libffmpeg.so, libffprobe.so, libav*.so)"
+done
+
+echo "Done. Verify with verify-bundles.sh (unfilled pins are reported as WARN/FAIL)."
