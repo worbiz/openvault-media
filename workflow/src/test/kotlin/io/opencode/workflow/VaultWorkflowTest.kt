@@ -116,7 +116,7 @@ class VaultWorkflowTest {
         val vault = FakeVault().apply { existing = true; unlockedState = true }
         val exporter = FakeExport()
         val wf = newWorkflow(vault, FakeEngine(unused()), exporter = exporter)
-        val target = ExportTarget.FilePath("/home/user/Downloads/clip.mp4")
+        val target: ExportTarget = ExportTarget.FilePath("/home/user/Downloads/clip.mp4")
 
         val r = wf.export(VaultId("seed-1"), target)
 
