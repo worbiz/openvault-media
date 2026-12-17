@@ -19,8 +19,6 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.serialization.json)
     implementation(libs.okio)
-    implementation(libs.slf4j.api)
-    implementation(libs.logback)
 }
 
 compose.desktop {

@@ -8,7 +8,9 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 
 ## Status
 - Gradle multi-module scaffold + core/vault/engine/transcode/metadata/export implemented.
-- `:vault:test` passes (hybrid PQ KEM, AEAD, signed index, vault roundtrip).
+- `:vault:test` passes: **11 tests** - hybrid PQ KEM, AEAD, signed index, vault roundtrip,
+  index consistency under concurrent `put()`/`lock()`/`delete()`, and secrets hygiene
+  (passphrase/Plaintext zeroization, D9-D12).
 
 ## Architecture (Engine A)
 - `core-domain`: null-safe models/ports (`DownloadJob` 480-1280p MP4, `VaultStore`, `Transcoder`, etc.).
@@ -27,13 +29,26 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 - Note: ML-DSA is a signature scheme (not encryption); hybrid PQ+X25519 provides encryption confidentiality.
 
 ## Build
-Requires JDK 21 + Gradle (or add wrapper). Android build requires Android SDK/NDK.
+Requires JDK 21; the Gradle wrapper (`./gradlew`) is included, so no system-wide Gradle is
+needed. Android builds additionally require the Android SDK/NDK.
+
 ```bash
-gradle :vault:test
-gradle :app-desktop:classes
+./gradlew :vault:test            # unit tests (11 tests)
+./gradlew :app-desktop:classes   # compile the desktop app
+./gradlew :app-android:assembleDebug   # debug APK (needs Android SDK)
 # desktop run (set bundled tool paths)
-YTDLP_PATH=/path/yt-dlp FFMPEG_DIR=/path/ffmpeg/bin FFMPEG_PATH=/path/ffmpeg gradle :app-desktop:run
+YTDLP_PATH=/path/yt-dlp FFMPEG_DIR=/path/ffmpeg/bin FFMPEG_PATH=/path/ffmpeg ./gradlew :app-desktop:run
 ```
+
+### Environment variables (desktop app)
+| Variable | Default | Purpose |
+|---|---|---|
+| `YTDLP_PATH` | `/usr/local/bin/yt-dlp` | path to the `yt-dlp` binary |
+| `FFMPEG_DIR` | *(unset)* | directory passed to yt-dlp as `--ffmpeg-location` |
+| `FFMPEG_PATH` | `/usr/bin/ffmpeg` | ffmpeg binary used by the transcoder |
+
+CI runs the same tasks on every push (`.github/workflows/build.yml`: JVM tests + Android APK)
+and is the compile/test oracle for this repository.
 
 ## Packaging (offline, pinned deps)
 See `packaging/manifests/deps.env` and `packaging/scripts/`.

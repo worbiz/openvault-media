@@ -5,9 +5,6 @@ compose = "1.7.1"
 coroutines = "1.9.0"
 serialization = "1.7.3"
 bouncycastle = "1.79"
-jna = "5.15.0"
-slf4j = "2.0.16"
-logback = "1.5.12"
 junit = "5.11.3"
 okio = "3.9.1"
 
@@ -17,8 +14,6 @@ serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-jso
 bc-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 bc-pkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
-slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
-logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 

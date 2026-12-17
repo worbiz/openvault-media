@@ -1,13 +1,8 @@
 package io.opencode.vault
 
-import io.opencode.vaultdomain.MediaMeta
-import okio.Buffer
-import okio.Path.Companion.toPath
-import okio.fakefilesystem.FakeFileSystem
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertTrue
 
 class VaultCryptoTest {

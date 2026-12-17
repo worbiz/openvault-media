@@ -5,7 +5,6 @@ dependencies {
     implementation(project(":vault"))
     implementation(libs.okio)
     implementation(libs.coroutines.core)
-    implementation(libs.slf4j.api)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
 }

@@ -10,7 +10,6 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.serialization.json)
     implementation(libs.okio)
-    implementation(libs.slf4j.api)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
 }
