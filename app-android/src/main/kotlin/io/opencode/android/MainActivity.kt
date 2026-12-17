@@ -90,7 +90,7 @@ private fun AndroidApp(
             Button(onClick = {
                 val p = pass.toCharArray()
                 val r = if (vault.exists()) vault.unlock(p) else vault.initialize(p)
-                status = r.fold({ "Unlocked" }, { it.message }); if (r.isSuccess) refresh()
+                status = r.fold({ "Unlocked" }, { err -> err.message ?: "Vault error" }); if (r.isSuccess) refresh()
             }) { Text(if (vault.exists()) "Unlock" else "Init") }
             OutlinedButton(onClick = { vault.lock(); entries = emptyList(); status = "Locked" }) { Text("Lock") }
         }
@@ -103,7 +103,7 @@ private fun AndroidApp(
                 val msg = r.fold({ art ->
                     val put = File(art.tempFilePath).inputStream().source().buffer().use { src -> vault.put(src, art.meta) }
                     File(art.tempFilePath).delete()
-                    put.fold({ "Saved: ${art.meta.title}" }, { it.message })
+                    put.fold({ "Saved: ${art.meta.title}" }, { err -> err.message ?: "Save failed" })
                 }, { it.message ?: "Failed" })
                 status = msg; refresh(); busy = false
             }.start()
