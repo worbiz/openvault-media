@@ -1,9 +1,6 @@
 package io.opencode.engine
 
 import io.opencode.vaultdomain.*
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -11,7 +8,7 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Engine A adapter: controls a bundled yt-dlp binary (full site support) via process/JSON.
+ * Engine A adapter: controls a bundled yt-dlp binary (full site support) via its CLI.
  * Requires bundled: yt-dlp (standalone/pyz+python), ffmpeg/ffprobe, (optional) js-runtime.
  */
 class YtDlpEngineAdapter(
@@ -20,34 +17,6 @@ class YtDlpEngineAdapter(
     private val jsRuntimePath: File? = null,
     private val workDir: File = File(System.getProperty("java.io.tmpdir"), "opencode-dl"),
 ) : DownloadEngine {
-
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val procs = java.util.concurrent.ConcurrentHashMap<JobId, Process>()
-
-    override fun supportedSitesNotice(): String = "Uses bundled yt-dlp engine (all yt-dlp supported sites)."
-
-    override fun probe(url: String): AppResult<MediaInfo> = runCatching {
-        requireUrl(url)
-        val cmd = mutableListOf(ytDlpPath.absolutePath, "--dump-single-json", "--no-playlist", "--no-warnings")
-        ffmpegArgs(cmd)
-        jsArgs(cmd)
-        cmd += url
-        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        val code = p.waitFor(120, TimeUnit.SECONDS)
-        if (!code || p.exitValue() != 0) {
-            return appFailure(ErrorCode.ENGINE_FAILED, "yt-dlp probe failed", out.take(2000))
-        }
-        val info = json.decodeFromString<YtDlpInfo>(out.lineSequence().last { it.trim().startsWith("{") })
-        MediaInfo(
-            url = url,
-            title = info.title ?: info.id ?: url,
-            extractor = info.extractor ?: info.extractorKey ?: "unknown",
-            durationSeconds = info.duration?.toLong(),
-            thumbnailUrl = info.thumbnail,
-            availableHeights = info.formats?.mapNotNull { it.height }?.distinct()?.sorted() ?: emptyList(),
-        )
-    }.fold(onSuccess = { Result.success(it) }, onFailure = { mapErr(it) })
 
     override fun download(job: DownloadJob, onProgress: (JobState) -> Unit): AppResult<DownloadArtifact> = runCatching {
         requireUrl(job.url)
@@ -71,7 +40,6 @@ class YtDlpEngineAdapter(
 
         val pb = ProcessBuilder(cmd).redirectErrorStream(true)
         val p = pb.start()
-        procs[job.id] = p
         var finalPath: String? = null
         BufferedReader(InputStreamReader(p.inputStream)).useLines { lines ->
             lines.forEach { line ->
@@ -84,7 +52,6 @@ class YtDlpEngineAdapter(
             }
         }
         val finished = p.waitFor(30, TimeUnit.MINUTES)
-        procs.remove(job.id)
         if (!finished) { p.destroyForcibly(); return appFailure(ErrorCode.ENGINE_FAILED, "Download timed out") }
         if (p.exitValue() != 0) return appFailure(ErrorCode.ENGINE_FAILED, "yt-dlp exited with ${p.exitValue()}")
 
@@ -109,12 +76,6 @@ class YtDlpEngineAdapter(
         DownloadArtifact(tempFilePath = path.absolutePath, meta = meta)
     }.fold(onSuccess = { Result.success(it) }, onFailure = { mapErr(it) })
 
-    override fun cancel(jobId: JobId): Boolean {
-        val p = procs.remove(jobId) ?: return false
-        p.destroy()
-        return true
-    }
-
     private fun ffmpegArgs(cmd: MutableList<String>) {
         ffmpegDir?.let { cmd += listOf("--ffmpeg-location", it.absolutePath) }
     }
@@ -135,24 +96,3 @@ class YtDlpEngineAdapter(
         else -> appFailure(ErrorCode.ENGINE_FAILED, t.message ?: "Engine error", cause = t)
     }
 }
-
-@Serializable
-private data class YtDlpInfo(
-    val id: String? = null,
-    val title: String? = null,
-    val extractor: String? = null,
-    @SerialName("extractor_key") val extractorKey: String? = null,
-    val duration: Double? = null,
-    val thumbnail: String? = null,
-    val formats: List<YtDlpFormat>? = null,
-)
-
-@Serializable
-private data class YtDlpFormat(
-    val format_id: String? = null,
-    val ext: String? = null,
-    val height: Int? = null,
-    val width: Int? = null,
-    val vcodec: String? = null,
-    val acodec: String? = null,
-)

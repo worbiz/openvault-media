@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 /**
  * Regression tests for the D-series vault findings:
  *
- *  - D1 lost update: put/delete/updateMeta do a read-modify-write of the index;
+ *  - D1 lost update: put/delete do a read-modify-write of the index;
  *    without mutual exclusion concurrent operations overwrite each other.
  *  - D2 use-after-zeroize: lock() zeroizes key material that an in-flight
  *    operation still holds, which would persist an unreadable index.

@@ -25,9 +25,8 @@ Use this for every target build. Mark PASS/FAIL with build id, arch, date, teste
 - [ ] Kill app during use -> no plaintext residue
 
 ## 4. Download (Engine A, all yt-dlp supported sites)
-- [ ] Paste URL (YouTube + one non-YouTube site) -> probe shows metadata
 - [ ] Download enforces 480–1280p MP4 only
-- [ ] Progress shown; cancel works; failure shows error (no crash)
+- [ ] Progress shown; failure shows error (no crash)
 - [ ] Result playable from inside vault
 
 ## 5. Convert
@@ -35,23 +34,18 @@ Use this for every target build. Mark PASS/FAIL with build id, arch, date, teste
 - [ ] Convert stored MP4 -> OGG: plays, <=320 kbps, 44.1 kHz
 - [ ] Original MP4 remains; converted files stored in vault (encrypted)
 
-## 6. Metadata
-- [ ] Read metadata for media item
-- [ ] Edit a field (title/artist/comment) -> persists after reopen
-- [ ] Strip metadata -> selected fields removed
-
-## 7. Export
+## 6. Export
 - [ ] Export to `/Download` (or Downloads) works
 - [ ] Export to `/Music` (or Music) works
 - [ ] Exported file plays outside app; vault copy still encrypted
 
-## 8. Platform-specific
+## 7. Platform-specific
 - [ ] Linux x64: .deb installs, .AppImage/.run launch without system ffmpeg/python
 - [ ] Linux i686: same as available (best-effort)
 - [ ] Windows x64: .exe/.msi install/launch/uninstall clean
 - [ ] Android arm64-v8a on B2 Ultra: install, download, convert, export to Music/Download
 - [ ] Android armeabi-v7a / x86_64: install+basic smoke (device/emulator)
 
-## 9. Evidence
+## 8. Evidence
 - [ ] Record: artifact name + SHA256 + target + tester + date
 - [ ] Save logs/screenshots for failures

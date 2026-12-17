@@ -12,7 +12,6 @@
 - Download test URL (480-1280p) over network; confirm item appears.
 - Play from vault.
 - Convert to MP3 and OGG (320kbps/44.1kHz) -> both playable.
-- Edit metadata field, reopen to confirm; strip metadata.
 - Export one item to Download, one to Music; confirm visible in system players.
 - Inspect `adb shell run-as io.opencode.vaultmedia ls files/vault/objects` -> only `.chk` files.
 - Reboot app / lock: no plaintext copies outside vault/export targets.

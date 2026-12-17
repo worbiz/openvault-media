@@ -19,7 +19,6 @@ include(
     "vault",
     "engine-ytdlp",
     "media-transcode",
-    "metadata",
     "export",
     "app-desktop",
     "app-android",

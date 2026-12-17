@@ -53,7 +53,6 @@ dependencies {
     implementation(project(":vault"))
     implementation(project(":engine-ytdlp"))
     implementation(project(":media-transcode"))
-    implementation(project(":metadata"))
     implementation(project(":export"))
 
     implementation("androidx.core:core-ktx:1.15.0")

@@ -38,16 +38,6 @@ data class DownloadJob(
 )
 
 @Serializable
-data class MediaInfo(
-    val url: String,
-    val title: String,
-    val extractor: String,
-    val durationSeconds: Long? = null,
-    val thumbnailUrl: String? = null,
-    val availableHeights: List<Int> = emptyList(),
-)
-
-@Serializable
 data class MediaMeta(
     val title: String,
     val sourceUrl: String? = null,

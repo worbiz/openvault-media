@@ -71,9 +71,9 @@ class FileVaultStore(
      * Every operation below that reads or mutates this (or the index derived
      * from it) is `@Synchronized` on the store instance. Two reasons:
      *
-     *  - D1 (lost update): put/delete/updateMeta do a read-modify-write of the
+     *  - D1 (lost update): put/delete do a read-modify-write of the
      *    index. Both apps call put() from a background download thread while the
-     *    UI thread runs transcodes/metadata updates, so without mutual
+     *    UI thread runs transcodes, so without mutual
      *    exclusion two operations read the same index and the later writeIndex()
      *    silently drops the entry the other one just added (orphaned .chk file,
      *    item vanishes from the library).
@@ -83,7 +83,7 @@ class FileVaultStore(
      *    again -> permanent VAULT_CORRUPT for the whole vault. Holding the
      *    monitor for the whole operation makes lock() wait for in-flight work.
      *
-     * `@Synchronized` is reentrant, so readMeta() -> list() is fine. isUnlocked
+     * `@Synchronized` is reentrant, so put() -> readIndex() is fine. isUnlocked
      * stays an unsynchronized volatile read (fast UI snapshot only).
      */
     @Volatile private var unlocked: UnlockedState? = null
@@ -246,10 +246,6 @@ class FileVaultStore(
         return readIndex(state).map { idx -> idx.entries.toList().sortedByDescending { it.storedAtEpochMs } }
     }
     @Synchronized
-    override fun readMeta(id: VaultId): AppResult<VaultEntry> = list().mapCatching { entries ->
-        entries.firstOrNull { it.id == id } ?: throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
-    }
-    @Synchronized
     override fun delete(id: VaultId): AppResult<Unit> {
         val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
         return appResultOf(ErrorCode.IO_ERROR, "Delete failed") {
@@ -265,20 +261,6 @@ class FileVaultStore(
             if (fs.exists(objPath)) fs.delete(objPath)
         }
     }
-    @Synchronized
-    override fun updateMeta(id: VaultId, meta: MediaMeta): AppResult<VaultEntry> {
-        val state = unlocked ?: return appFailure(ErrorCode.VAULT_LOCKED, "Vault is locked")
-        return appResultOf(ErrorCode.IO_ERROR, "Update failed") {
-            val index = readIndex(state).getOrThrow()
-            val i = index.entries.indexOfFirst { it.id == id }
-            if (i < 0) throw AppException(AppError(ErrorCode.INVALID_ARGUMENT, "Entry not found: $id"))
-            val updated = index.entries[i].copy(meta = meta)
-            index.entries[i] = updated
-            writeIndex(index, state)
-            updated
-        }
-    }
-
     private fun readIndex(state: UnlockedState): AppResult<VaultIndex> = appResultOf(ErrorCode.VAULT_CORRUPT, "Failed to read vault index") {
         if (!fs.exists(indexPath)) return Result.success(VaultIndex())
         val signed = json.decodeFromString<SignedEncryptedIndex>(fs.read(indexPath) { readUtf8() })

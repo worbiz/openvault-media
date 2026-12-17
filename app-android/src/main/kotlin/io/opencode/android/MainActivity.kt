@@ -1,8 +1,6 @@
 package io.opencode.android
 
-import android.content.ContentValues
 import android.os.Bundle
-import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -18,7 +16,6 @@ import io.opencode.vault.FileVaultStore
 import io.opencode.vaultdomain.*
 import okio.Path.Companion.toOkioPath
 import okio.buffer
-import okio.sink
 import okio.source
 import java.io.File
 
@@ -32,40 +29,17 @@ class MainActivity : ComponentActivity() {
             ffmpegDir = File(applicationInfo.nativeLibraryDir),
         )
         val transcoder = FfmpegTranscoder(File(applicationInfo.nativeLibraryDir, "libffmpeg.so"), vault)
+        val exporter = AndroidExportService(vault, contentResolver)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     AndroidApp(vault, engine, transcoder) { id, collection, name ->
-                        exportToMediaStore(id, vault, collection, name)
+                        exporter.export(id, ExportTarget.AndroidMedia(collection, name))
                     }
                 }
             }
         }
-    }
-
-    private fun exportToMediaStore(id: VaultId, vault: FileVaultStore, collection: AndroidCollection, displayName: String): AppResult<ExportResult> = appResultOf(ErrorCode.EXPORT_FAILED, "Export failed") {
-        val obj = vault.open(id).getOrElse { return Result.failure(it) }
-        val (uriBase, mime) = when (collection) {
-            AndroidCollection.MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to obj.entry.meta.mimeType
-            AndroidCollection.DOWNLOADS -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to obj.entry.meta.mimeType
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-            val rel = if (collection == AndroidCollection.MUSIC) "Music/OpenVault" else "Download/OpenVault"
-            put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
-        }
-        val resolver = contentResolver
-        val uri = resolver.insert(uriBase, values) ?: error("MediaStore insert failed")
-        resolver.openOutputStream(uri)?.use { os ->
-            os.sink().buffer().use { sink -> sink.writeAll(obj.source) }
-        } ?: error("Cannot open output stream")
-        obj.source.close()
-        values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-        ExportResult(uri.toString(), obj.entry.encryptedSizeBytes)
     }
 }
 

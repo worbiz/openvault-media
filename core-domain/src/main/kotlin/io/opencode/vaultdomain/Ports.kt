@@ -3,10 +3,7 @@ package io.opencode.vaultdomain
 import okio.BufferedSource
 
 interface DownloadEngine {
-    fun probe(url: String): AppResult<MediaInfo>
     fun download(job: DownloadJob, onProgress: (JobState) -> Unit): AppResult<DownloadArtifact>
-    fun cancel(jobId: JobId): Boolean
-    fun supportedSitesNotice(): String
 }
 
 data class DownloadArtifact(
@@ -35,9 +32,7 @@ interface VaultStore {
     fun put(source: BufferedSource, meta: MediaMeta, derivedFrom: VaultId? = null): AppResult<VaultEntry>
     fun open(id: VaultId): AppResult<DecryptedObject>
     fun list(): AppResult<List<VaultEntry>>
-    fun readMeta(id: VaultId): AppResult<VaultEntry>
     fun delete(id: VaultId): AppResult<Unit>
-    fun updateMeta(id: VaultId, meta: MediaMeta): AppResult<VaultEntry>
 }
 
 data class DecryptedObject(
@@ -48,12 +43,6 @@ data class DecryptedObject(
 interface Transcoder {
     fun toMp3(sourceId: VaultId, bitRateKbps: Int = 320, sampleRateHz: Int = 44100): AppResult<VaultEntry>
     fun toOgg(sourceId: VaultId, bitRateKbps: Int = 320, sampleRateHz: Int = 44100): AppResult<VaultEntry>
-}
-
-interface MetadataService {
-    fun read(id: VaultId): AppResult<Map<String, String>>
-    fun write(id: VaultId, patch: Map<String, String?>): AppResult<VaultEntry>
-    fun strip(id: VaultId, keepKeys: Set<String> = emptySet()): AppResult<VaultEntry>
 }
 
 interface ExportService {

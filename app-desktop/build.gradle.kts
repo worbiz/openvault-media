@@ -12,7 +12,6 @@ dependencies {
     implementation(project(":vault"))
     implementation(project(":engine-ytdlp"))
     implementation(project(":media-transcode"))
-    implementation(project(":metadata"))
     implementation(project(":export"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)

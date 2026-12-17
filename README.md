@@ -7,18 +7,17 @@ Offline GUI app (Desktop Compose / Android Compose) that drives a bundled `yt-dl
 > `git filter-repo`; the original is preserved in a local bundle.
 
 ## Status
-- Gradle multi-module scaffold + core/vault/engine/transcode/metadata/export implemented.
-- `:vault:test` passes: **11 tests** - hybrid PQ KEM, AEAD, signed index, vault roundtrip,
-  index consistency under concurrent `put()`/`lock()`/`delete()`, and secrets hygiene
-  (passphrase/Plaintext zeroization, D9-D12).
+- Gradle multi-module scaffold + core/vault/engine/transcode/export implemented.
+- `:vault:test` passes: **13 tests** - hybrid PQ KEM, AEAD, signed index, vault roundtrip,
+  index consistency under concurrent `put()`/`lock()`/`delete()`, secrets hygiene
+  (passphrase/Plaintext zeroization, D9-D12), and the OV01 container golden fixture.
 
 ## Architecture (Engine A)
 - `core-domain`: null-safe models/ports (`DownloadJob` 480-1280p MP4, `VaultStore`, `Transcoder`, etc.).
-- `engine-ytdlp`: wraps bundled `yt-dlp` (`--dump-single-json` / `--newline` progress), full site scope.
+- `engine-ytdlp`: wraps bundled `yt-dlp` (`--newline` progress), full site scope.
 - `vault`: encrypted local vault (no plaintext persisted). 
 - `media-transcode`: ffmpeg `mp3`/`ogg` (<=320kbps, 44.1kHz).
-- `metadata`: ffprobe/ffmpeg read/edit/strip.
-- `export`: export to file / Android MediaStore (`/Download`, `/Music`).
+- `export`: export via the `ExportService` port - desktop file path, Android MediaStore (`/Download`, `/Music`).
 - `app-desktop`, `app-android`: GUI.
 
 ## Crypto (vault v1, hybrid)
@@ -59,5 +58,5 @@ Android status: the `FFMPEG_ANDROID_*` pins are filled and SHA256-verified (FFmp
 
 ## Security/limits
 - Engine A = full yt-dlp site support but depends on yt-dlp/ffmpeg binaries (version/pin for offline).
-- Temp decrypt for transcode/metadata uses local temp files deleted after use; harden with OS secure temp/pipe for strict no-plaintext-on-disk.
+- Temp decrypt for transcode uses local temp files deleted after use; harden with OS secure temp/pipe for strict no-plaintext-on-disk.
 - Linux i686 is best-effort depending on available JRE/ffmpeg/Python builds.
