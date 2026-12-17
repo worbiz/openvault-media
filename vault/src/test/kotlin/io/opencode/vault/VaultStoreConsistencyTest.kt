@@ -4,11 +4,12 @@ import io.opencode.vaultdomain.AppResult
 import io.opencode.vaultdomain.MediaMeta
 import io.opencode.vaultdomain.VaultEntry
 import okio.Buffer
-import okio.BufferedSource
 import okio.FileSystem
 import okio.ForwardingFileSystem
 import okio.Path
 import okio.Path.Companion.toPath
+import okio.Source
+import okio.buffer
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -53,16 +54,20 @@ class VaultStoreConsistencyTest {
     private fun newStore(root: Path, fs: FileSystem = FileSystem.SYSTEM) =
         FileVaultStore(root = root, fs = fs, crypto = VaultCrypto())
 
-    /** A [BufferedSource] that parks inside read() until released, so an operation can be pinned mid-flight. */
+    /**
+     * A [Source] that parks inside read() until released, so an operation can be
+     * pinned mid-flight. Wrapped with `.buffer()` because okio's BufferedSource
+     * is a sealed interface and cannot be implemented outside okio itself.
+     */
     private class GatedSource(
         private val entered: CountDownLatch,
         private val release: CountDownLatch,
-        private val delegate: BufferedSource,
-    ) : BufferedSource by delegate {
-        override fun read(sink: ByteArray, offset: Int, byteCount: Int): Int {
+        private val delegate: Source,
+    ) : Source by delegate {
+        override fun read(sink: Buffer, byteCount: Long): Long {
             entered.countDown()
             if (!release.await(30, TimeUnit.SECONDS)) throw IOException("gated source was never released")
-            return delegate.read(sink, offset, byteCount)
+            return delegate.read(sink, byteCount)
         }
     }
 
@@ -101,7 +106,7 @@ class VaultStoreConsistencyTest {
 
         val enteredRead = CountDownLatch(1)
         val releaseRead = CountDownLatch(1)
-        val source = GatedSource(enteredRead, releaseRead, Buffer().write(payload(1)))
+        val source = GatedSource(enteredRead, releaseRead, Buffer().write(payload(1))).buffer()
 
         var putResult: AppResult<VaultEntry>? = null
         val putWorker = thread { putResult = store.put(source, meta("gated")) }
@@ -143,8 +148,8 @@ class VaultStoreConsistencyTest {
         val store = newStore(root, flaky)
         val pass = "correct horse battery staple".toCharArray()
         store.initialize(pass).getOrThrow()
-        val payload = payload(3)
-        val entry = store.put(Buffer().write(payload), meta("victim")).getOrThrow()
+        val data = payload(3)
+        val entry = store.put(Buffer().write(data), meta("victim")).getOrThrow()
 
         failIndexWrites.set(true)
         val failed = store.delete(entry.id)
@@ -156,7 +161,7 @@ class VaultStoreConsistencyTest {
         // failed with VAULT_CORRUPT ("Missing vault object").
         assertEquals(1, store.list().getOrThrow().size, "index must still list the entry after the failed delete()")
         val opened = store.open(entry.id).getOrThrow()
-        assertEquals(payload.toList(), opened.source.readByteArray().toList(), "object file must still be readable")
+        assertEquals(data.toList(), opened.source.readByteArray().toList(), "object file must still be readable")
 
         // The vault is consistent, so retrying after the transient failure works.
         assertTrue(store.delete(entry.id).isSuccess, "retry after the transient index failure must succeed")
